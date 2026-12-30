@@ -1,36 +1,54 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Socialize
 
-## Getting Started
+A full-stack social web app with multi-image posts, comments, likes, reposts, bookmarks, follows, notifications, direct messaging with voice notes, and 1:1 audio/video calls.
 
-First, run the development server:
+## Stack
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+- **App:** Next.js 16, React 19, TypeScript, Tailwind CSS, shadcn/ui
+- **Database:** PostgreSQL on Neon via Prisma 7 (`@prisma/adapter-pg`)
+- **Auth:** Neon Auth (`@neon/auth`)
+- **Storage:** Neon Object Storage (`uploads` bucket via `files-sdk`)
+- **Realtime:** Neon Realtime (`@neon/realtime`)
+- **Calling:** Agora RTC (`agora-rtc-sdk-ng`, `agora-token`)
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Local Setup
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+1. Install dependencies:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+   ```bash
+   npm install
+   ```
 
-## Learn More
+2. Configure environment variables:
 
-To learn more about Next.js, take a look at the following resources:
+   ```bash
+   cp .env.example .env
+   ```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+   Fill in the values in `.env` (or run `npx neon@latest deploy` to provision Neon Postgres, Auth, Object Storage, and Realtime from `neon.ts`), then add your Agora App ID and certificate for calling.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+3. Push the Prisma schema and optionally seed sample data:
 
-## Deploy on Vercel
+   ```bash
+   npx prisma db push
+   npx tsx prisma/seed.ts
+   ```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+4. Start the development server:
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+   ```bash
+   npm run dev
+   ```
+
+   The app runs at `http://localhost:3000`.
+
+## Scripts
+
+- `npm run dev` — start the Next.js dev server
+- `npm run build` — generate Prisma Client and build for production
+- `npm run start` — run the production server
+- `npm run lint` — run ESLint
+
+## Deployment
+
+Deploy on Vercel with the environment variables from `.env.example` configured in your project settings. `npm run build` runs `prisma generate` automatically before `next build`.

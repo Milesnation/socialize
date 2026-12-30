@@ -147,3 +147,25 @@ export interface ActiveCallState {
   speakerMuted: boolean;
   minimized: boolean;
 }
+
+export interface StoryViewerDTO {
+  id: string;
+  username: string;
+  name: string;
+  avatarUrl: string | null;
+  viewedAt: string;
+}
+
+export interface StoryDTO {
+  id: string;
+  authorId: string;
+  author: Pick<UserProfile, "id" | "username" | "name" | "avatarUrl">;
+  mediaUrl: string | null;
+  caption: string | null;
+  bgGradient: string | null;
+  createdAt: string;
+  expiresAt: string;
+  viewsCount: number;
+  viewerHasViewed: boolean;
+  viewers?: StoryViewerDTO[];
+}

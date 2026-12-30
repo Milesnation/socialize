@@ -76,6 +76,13 @@ export interface LiveTypingRow {
   typing_until: string | null;
 }
 
+export interface LiveStoryRow {
+  id: string;
+  author_id: string;
+  created_at: string;
+  expires_at: string;
+}
+
 /**
  * Deterministic read-only live SQL query for the global feed (newest 50 posts).
  */
@@ -118,6 +125,32 @@ export function liveNotificationsQuery(recipientId: string) {
      ORDER BY n."createdAt" DESC, n."id" DESC
      LIMIT 50`,
     [recipientId]
+  );
+}
+
+/**
+ * Authorized live SQL query for the latest messages across all conversations
+ * a signed-in user belongs to.
+ */
+export function liveUserMessagesQuery(userId: string) {
+  return rawSql<LiveMessageRow>(
+    `SELECT
+       m."id" AS id,
+       m."conversationId" AS conversation_id,
+       m."senderId" AS sender_id,
+       m."type"::text AS type,
+       m."content" AS content,
+       m."mediaUrl" AS media_url,
+       m."mediaKey" AS media_key,
+       m."audioDurationSec" AS audio_duration_sec,
+       m."createdAt" AS created_at
+     FROM "Message" m
+     INNER JOIN "ConversationParticipant" cp
+       ON cp."conversationId" = m."conversationId"
+     WHERE cp."userId" = $1
+     ORDER BY m."createdAt" DESC, m."id" DESC
+     LIMIT 50`,
+    [userId]
   );
 }
 
@@ -195,5 +228,22 @@ export function liveUserTypingQuery(userId: string) {
       AND peer."userId" <> mine."userId"
      WHERE mine."userId" = $1`,
     [userId]
+  );
+}
+
+/**
+ * Deterministic read-only live SQL query for the latest stories.
+ * Clients filter to stories whose expires_at is in the future.
+ */
+export function liveStoriesQuery() {
+  return rawSql<LiveStoryRow>(
+    `SELECT
+       s."id" AS id,
+       s."authorId" AS author_id,
+       to_char(s."createdAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at,
+       to_char(s."expiresAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS expires_at
+     FROM "Story" s
+     ORDER BY s."createdAt" DESC, s."id" DESC
+     LIMIT 80`
   );
 }

@@ -2,10 +2,11 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { Globe, Users } from "lucide-react";
+import { Globe, RefreshCw, Users } from "lucide-react";
 import { PostComposer } from "@/components/posts/post-composer";
 import { PostCard } from "@/components/posts/post-card";
 import { MobileSuggestedStrip } from "@/components/posts/mobile-suggested-strip";
+import { StoriesTray } from "@/components/stories/stories-tray";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSocialStore } from "@/components/providers/social-store";
@@ -13,8 +14,15 @@ import type { FeedTab } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export function FeedStream() {
-  const { posts, users, currentUser, isAuthenticated, loading } =
-    useSocialStore();
+  const {
+    posts,
+    users,
+    currentUser,
+    isAuthenticated,
+    loading,
+    bootstrapError,
+    refreshBootstrap,
+  } = useSocialStore();
   const [activeTab, setActiveTab] = useState<FeedTab>("global");
 
   const followingIds = useMemo(
@@ -36,6 +44,9 @@ export function FeedStream() {
 
   return (
     <div className="flex flex-col gap-4">
+      {/* 24-hour Instagram-style Stories bar */}
+      <StoriesTray />
+
       {/* Mobile-only Suggested People strip inspired by mobile reference */}
       <MobileSuggestedStrip />
 
@@ -142,6 +153,28 @@ export function FeedStream() {
         <div className="flex flex-col gap-4">
           <Skeleton className="h-56 w-full rounded-2xl" />
           <Skeleton className="h-56 w-full rounded-2xl" />
+        </div>
+      ) : bootstrapError && visiblePosts.length === 0 ? (
+        <div className="surface-card flex flex-col items-center justify-center px-6 py-14 text-center">
+          <div className="flex size-12 items-center justify-center rounded-2xl bg-accent text-primary">
+            <RefreshCw className="size-6" />
+          </div>
+          <h3 className="mt-4 text-base font-bold text-foreground">
+            Couldn&apos;t load your feed yet
+          </h3>
+          <p className="mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
+            The server may be waking up or your connection flickered. Tap below to reload your feed.
+          </p>
+          <Button
+            type="button"
+            variant="default"
+            size="sm"
+            onClick={() => void refreshBootstrap()}
+            className="mt-4 rounded-full px-5 font-semibold"
+          >
+            <RefreshCw className="size-3.5" />
+            Retry
+          </Button>
         </div>
       ) : visiblePosts.length > 0 ? (
         <div className="flex flex-col gap-4">

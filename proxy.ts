@@ -12,6 +12,7 @@ export default auth.middleware({
     "/api/search",
     "/api/profiles",
     "/api/realtime/feed",
+    "/api/realtime/stories",
     "/api/health",
   ],
 });

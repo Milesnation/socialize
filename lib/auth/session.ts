@@ -34,8 +34,22 @@ async function generateUniqueUsername(
 }
 
 export async function getSessionUser(): Promise<User | null> {
-  const { data: session } = await auth.getSession();
-  const authUser = session?.user;
+  let authUser:
+    | {
+        id: string;
+        email?: string | null;
+        name?: string | null;
+        image?: string | null;
+        emailVerified?: boolean;
+      }
+    | undefined;
+  try {
+    const { data: session } = await auth.getSession();
+    authUser = session?.user as typeof authUser;
+  } catch (err) {
+    console.error("[getSessionUser auth.getSession]", err);
+    return null;
+  }
   if (!authUser?.id) return null;
 
   const existingByAuth = await prisma.user.findUnique({
@@ -44,9 +58,7 @@ export async function getSessionUser(): Promise<User | null> {
   if (existingByAuth) return existingByAuth;
 
   const email = (authUser.email ?? `${authUser.id}@socialize.local`).toLowerCase();
-  const emailVerified = Boolean(
-    (authUser as { emailVerified?: boolean }).emailVerified
-  );
+  const emailVerified = Boolean(authUser.emailVerified);
   const existingByEmail = await prisma.user.findUnique({
     where: { email },
   });
@@ -70,15 +82,24 @@ export async function getSessionUser(): Promise<User | null> {
     ? `${authUser.id}@socialize.local`
     : email;
 
-  return prisma.user.create({
-    data: {
-      authUserId: authUser.id,
-      email: safeEmail,
-      name: displayName,
-      username,
-      avatarUrl: authUser.image ?? null,
-    },
-  });
+  try {
+    return await prisma.user.create({
+      data: {
+        authUserId: authUser.id,
+        email: safeEmail,
+        name: displayName,
+        username,
+        avatarUrl: authUser.image ?? null,
+      },
+    });
+  } catch (err) {
+    // Handle concurrent first-sign-in race where another request created the row first
+    const raced = await prisma.user.findUnique({
+      where: { authUserId: authUser.id },
+    });
+    if (raced) return raced;
+    throw err;
+  }
 }
 
 export async function requireSessionUser(): Promise<User> {

@@ -12,6 +12,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  ImageCropDialog,
+  POST_ASPECT_PRESETS,
+} from "@/components/ui/image-crop-dialog";
 import { useSocialStore } from "@/components/providers/social-store";
 import { SAMPLE_UPLOAD_LIBRARY } from "@/lib/constants";
 import { uploadFileToNeonStorage } from "@/lib/upload-client";
@@ -40,6 +44,8 @@ export function PostComposer({
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [showSamplePicker, setShowSamplePicker] = useState(false);
+  const [cropQueue, setCropQueue] = useState<File[]>([]);
+  const [cropBatchTotal, setCropBatchTotal] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   if (!isAuthenticated || !currentUser) return null;
@@ -51,7 +57,7 @@ export function PostComposer({
     charCount <= 500 &&
     (content.trim().length > 0 || images.length > 0);
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
     e.target.value = "";
     if (!files.length) return;
@@ -64,33 +70,36 @@ export function PostComposer({
       toast.error(`Only ${slotsLeft} more image(s) can be added.`);
     }
     const accepted = files.slice(0, slotsLeft).filter((file) => {
-      if (file.size > 4 * 1024 * 1024) {
-        toast.error(`${file.name} is larger than 4 MB.`);
+      if (file.size > 20 * 1024 * 1024) {
+        toast.error(`${file.name} is larger than 20 MB.`);
         return false;
       }
       return true;
     });
     if (!accepted.length) return;
 
+    setCropQueue(accepted);
+    setCropBatchTotal(accepted.length);
+  };
+
+  const handleCropConfirm = async (croppedFile: File) => {
+    const remaining = cropQueue.slice(1);
+    setCropQueue(remaining);
+    if (remaining.length === 0) setCropBatchTotal(0);
+
     setUploading(true);
     try {
-      const uploaded = await Promise.all(
-        accepted.map(async (file) => {
-          const res = await uploadFileToNeonStorage(file, "posts");
-          return {
-            id: `img_${res.key}`,
-            url: res.url,
-            fileKey: res.key,
-            alt: file.name,
-          };
-        })
-      );
-      setImages((prev) => [...prev, ...uploaded]);
-      toast.success(
-        uploaded.length === 1
-          ? "Photo attached."
-          : `${uploaded.length} photos attached.`
-      );
+      const res = await uploadFileToNeonStorage(croppedFile, "posts");
+      setImages((prev) => [
+        ...prev,
+        {
+          id: `img_${res.key}`,
+          url: res.url,
+          fileKey: res.key,
+          alt: croppedFile.name,
+        },
+      ]);
+      toast.success("Photo attached.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Image upload failed.");
     } finally {
@@ -319,6 +328,28 @@ export function PostComposer({
           </Button>
         </div>
       </div>
+
+      <ImageCropDialog
+        file={cropQueue[0] ?? null}
+        open={cropQueue.length > 0}
+        onOpenChange={(next) => {
+          if (!next) {
+            setCropQueue([]);
+            setCropBatchTotal(0);
+          }
+        }}
+        title="Resize & Frame Photo"
+        description="Zoom and drag to choose the exact part of the photo visible in your post."
+        confirmLabel={cropQueue.length > 1 ? "Attach & Next" : "Attach Photo"}
+        presets={POST_ASPECT_PRESETS}
+        defaultPresetId="original"
+        queueBadge={
+          cropBatchTotal > 1
+            ? `Photo ${cropBatchTotal - cropQueue.length + 1} of ${cropBatchTotal}`
+            : undefined
+        }
+        onConfirm={handleCropConfirm}
+      />
     </form>
   );
 }

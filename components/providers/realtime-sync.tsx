@@ -12,15 +12,42 @@ import {
   type RealtimeTypingSnapshotRow,
 } from "@/components/providers/messenger-store";
 
+function useSubscriptionErrorRecovery(
+  name: string,
+  status: string,
+  error: unknown,
+  onRecover: () => void
+) {
+  const recoveredRef = useRef(false);
+
+  useEffect(() => {
+    if (status === "live") {
+      recoveredRef.current = false;
+      return;
+    }
+    if (status !== "error" || recoveredRef.current) return;
+    recoveredRef.current = true;
+    console.error(`[NeonRealtime:${name}] subscription error:`, error);
+    const timer = setTimeout(() => {
+      onRecover();
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [error, name, onRecover, status]);
+}
+
 function FeedSubscription({
   sealedQuery,
   refreshQuery,
+  onRecover,
 }: {
   sealedQuery: SealedLiveQuery<Record<string, unknown>>;
   refreshQuery: () => Promise<SealedLiveQuery<Record<string, unknown>>>;
+  onRecover: () => void;
 }) {
   const { refreshBootstrap, setRealtimeStatus } = useSocialStore();
-  const { status, utils } = useLiveQuery(sealedQuery, { refreshQuery });
+  const { status, error, utils } = useLiveQuery(sealedQuery, { refreshQuery });
+
+  useSubscriptionErrorRecovery("feed", status, error, onRecover);
 
   useEffect(() => {
     setRealtimeStatus(status);
@@ -37,19 +64,48 @@ function FeedSubscription({
   return null;
 }
 
-function NotificationSubscription({
+function StoriesSubscription({
   sealedQuery,
   refreshQuery,
+  onRecover,
 }: {
   sealedQuery: SealedLiveQuery<Record<string, unknown>>;
   refreshQuery: () => Promise<SealedLiveQuery<Record<string, unknown>>>;
+  onRecover: () => void;
+}) {
+  const { refreshBootstrap } = useSocialStore();
+  const { status, error, utils } = useLiveQuery(sealedQuery, { refreshQuery });
+
+  useSubscriptionErrorRecovery("stories", status, error, onRecover);
+
+  useEffect(() => {
+    return utils.onUpdate((update) => {
+      if (update.type === "changes") {
+        void refreshBootstrap();
+      }
+    });
+  }, [refreshBootstrap, utils]);
+
+  return null;
+}
+
+function NotificationSubscription({
+  sealedQuery,
+  refreshQuery,
+  onRecover,
+}: {
+  sealedQuery: SealedLiveQuery<Record<string, unknown>>;
+  refreshQuery: () => Promise<SealedLiveQuery<Record<string, unknown>>>;
+  onRecover: () => void;
 }) {
   const router = useRouter();
   const pathname = usePathname();
   const { refreshBootstrap, users } = useSocialStore();
-  const { utils } = useLiveQuery(sealedQuery, { refreshQuery });
+  const { status, error, utils } = useLiveQuery(sealedQuery, { refreshQuery });
   const toastedNotificationIdsRef = useRef<Set<string>>(new Set());
   const usersRef = useRef(users);
+
+  useSubscriptionErrorRecovery("notifications", status, error, onRecover);
 
   useEffect(() => {
     usersRef.current = users;
@@ -99,15 +155,19 @@ function NotificationSubscription({
   return null;
 }
 
-function ConversationSubscription({
+function MessagesSubscription({
   sealedQuery,
   refreshQuery,
+  onRecover,
 }: {
   sealedQuery: SealedLiveQuery<Record<string, unknown>>;
   refreshQuery: () => Promise<SealedLiveQuery<Record<string, unknown>>>;
+  onRecover: () => void;
 }) {
   const { refreshBootstrap } = useSocialStore();
-  const { utils } = useLiveQuery(sealedQuery, { refreshQuery });
+  const { status, error, utils } = useLiveQuery(sealedQuery, { refreshQuery });
+
+  useSubscriptionErrorRecovery("messages", status, error, onRecover);
 
   useEffect(() => {
     return utils.onUpdate((update) => {
@@ -123,12 +183,16 @@ function ConversationSubscription({
 function CallsSubscription({
   sealedQuery,
   refreshQuery,
+  onRecover,
 }: {
   sealedQuery: SealedLiveQuery<RealtimeCallSnapshotRow>;
   refreshQuery: () => Promise<SealedLiveQuery<RealtimeCallSnapshotRow>>;
+  onRecover: () => void;
 }) {
   const { syncRealtimeCalls } = useMessengerStore();
-  const { data } = useLiveQuery(sealedQuery, { refreshQuery });
+  const { data, status, error } = useLiveQuery(sealedQuery, { refreshQuery });
+
+  useSubscriptionErrorRecovery("calls", status, error, onRecover);
 
   useEffect(() => {
     if (data) {
@@ -142,12 +206,16 @@ function CallsSubscription({
 function TypingSubscription({
   sealedQuery,
   refreshQuery,
+  onRecover,
 }: {
   sealedQuery: SealedLiveQuery<RealtimeTypingSnapshotRow>;
   refreshQuery: () => Promise<SealedLiveQuery<RealtimeTypingSnapshotRow>>;
+  onRecover: () => void;
 }) {
   const { syncRealtimeTyping } = useMessengerStore();
-  const { data } = useLiveQuery(sealedQuery, { refreshQuery });
+  const { data, status, error } = useLiveQuery(sealedQuery, { refreshQuery });
+
+  useSubscriptionErrorRecovery("typing", status, error, onRecover);
 
   useEffect(() => {
     if (data) {
@@ -159,12 +227,20 @@ function TypingSubscription({
 }
 
 export function NeonRealtimeSync() {
-  const realtimeUrl = process.env.NEXT_PUBLIC_NEON_REALTIME_URL;
-  const { currentUser } = useSocialStore();
+  const { currentUser, realtimeUrl } = useSocialStore();
   const currentUserId = currentUser?.id ?? null;
-  const { activeConversationId } = useMessengerStore();
+
+  const [feedAttempt, setFeedAttempt] = useState(0);
+  const [storiesAttempt, setStoriesAttempt] = useState(0);
+  const [notifAttempt, setNotifAttempt] = useState(0);
+  const [callsAttempt, setCallsAttempt] = useState(0);
+  const [typingAttempt, setTypingAttempt] = useState(0);
+  const [msgAttempt, setMsgAttempt] = useState(0);
 
   const [feedSealed, setFeedSealed] = useState<SealedLiveQuery<
+    Record<string, unknown>
+  > | null>(null);
+  const [storiesSealed, setStoriesSealed] = useState<SealedLiveQuery<
     Record<string, unknown>
   > | null>(null);
   const [notifSealed, setNotifSealed] = useState<SealedLiveQuery<
@@ -174,14 +250,26 @@ export function NeonRealtimeSync() {
     useState<SealedLiveQuery<RealtimeCallSnapshotRow> | null>(null);
   const [typingSealed, setTypingSealed] =
     useState<SealedLiveQuery<RealtimeTypingSnapshotRow> | null>(null);
-  const [msgSealed, setMsgSealed] = useState<{
-    conversationId: string;
-    query: SealedLiveQuery<Record<string, unknown>>;
-  } | null>(null);
+  const [msgSealed, setMsgSealed] = useState<SealedLiveQuery<
+    Record<string, unknown>
+  > | null>(null);
+
+  const recoverFeed = useCallback(() => setFeedAttempt((n) => n + 1), []);
+  const recoverStories = useCallback(() => setStoriesAttempt((n) => n + 1), []);
+  const recoverNotif = useCallback(() => setNotifAttempt((n) => n + 1), []);
+  const recoverCalls = useCallback(() => setCallsAttempt((n) => n + 1), []);
+  const recoverTyping = useCallback(() => setTypingAttempt((n) => n + 1), []);
+  const recoverMsg = useCallback(() => setMsgAttempt((n) => n + 1), []);
 
   const fetchFeedSealed = useCallback(async () => {
     const res = await fetch("/api/realtime/feed", { method: "POST" });
     if (!res.ok) throw new Error(`Failed to seal feed (${res.status})`);
+    return (await res.json()) as SealedLiveQuery<Record<string, unknown>>;
+  }, []);
+
+  const fetchStoriesSealed = useCallback(async () => {
+    const res = await fetch("/api/realtime/stories", { method: "POST" });
+    if (!res.ok) throw new Error(`Failed to seal stories (${res.status})`);
     return (await res.json()) as SealedLiveQuery<Record<string, unknown>>;
   }, []);
 
@@ -206,12 +294,13 @@ export function NeonRealtimeSync() {
     return (await res.json()) as SealedLiveQuery<RealtimeTypingSnapshotRow>;
   }, []);
 
-  const fetchMsgSealed = useCallback(async (conversationId: string) => {
+  const fetchMsgSealed = useCallback(async () => {
     const res = await fetch("/api/realtime/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ conversationId }),
+      body: JSON.stringify({}),
     });
+    if (res.status === 401) throw new Error("Signed out");
     if (!res.ok) throw new Error(`Failed to seal messages (${res.status})`);
     return (await res.json()) as SealedLiveQuery<Record<string, unknown>>;
   }, []);
@@ -223,55 +312,127 @@ export function NeonRealtimeSync() {
       .then((q) => {
         if (!cancelled) setFeedSealed(q);
       })
-      .catch(() => undefined);
+      .catch((err) => console.error("[NeonRealtime] seal feed failed:", err));
     return () => {
       cancelled = true;
     };
-  }, [fetchFeedSealed, realtimeUrl]);
+  }, [fetchFeedSealed, feedAttempt, realtimeUrl]);
+
+  useEffect(() => {
+    if (!realtimeUrl) return;
+    let cancelled = false;
+    fetchStoriesSealed()
+      .then((q) => {
+        if (!cancelled) setStoriesSealed(q);
+      })
+      .catch((err) =>
+        console.error("[NeonRealtime] seal stories failed:", err)
+      );
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchStoriesSealed, realtimeUrl, storiesAttempt]);
 
   useEffect(() => {
     if (!realtimeUrl || !currentUserId) return;
     let cancelled = false;
-    Promise.all([
-      fetchNotifSealed().catch(() => null),
-      fetchCallsSealed().catch(() => null),
-      fetchTypingSealed().catch(() => null),
-    ]).then(([notifQ, callsQ, typingQ]) => {
-      if (cancelled) return;
-      if (notifQ) setNotifSealed(notifQ);
-      if (callsQ) setCallsSealed(callsQ);
-      if (typingQ) setTypingSealed(typingQ);
-    });
+    fetchNotifSealed()
+      .then((q) => {
+        if (!cancelled) setNotifSealed(q);
+      })
+      .catch((err) =>
+        console.error("[NeonRealtime] seal notifications failed:", err)
+      );
     return () => {
       cancelled = true;
     };
-  }, [
-    currentUserId,
-    fetchCallsSealed,
-    fetchNotifSealed,
-    fetchTypingSealed,
-    realtimeUrl,
-  ]);
+  }, [currentUserId, fetchNotifSealed, notifAttempt, realtimeUrl]);
 
   useEffect(() => {
-    if (!realtimeUrl || !currentUserId || !activeConversationId) return;
+    if (!realtimeUrl) return;
     let cancelled = false;
-    fetchMsgSealed(activeConversationId)
+    fetchStoriesSealed()
       .then((q) => {
-        if (!cancelled) {
-          setMsgSealed({ conversationId: activeConversationId, query: q });
-        }
+        if (!cancelled) setStoriesSealed(q);
       })
-      .catch(() => undefined);
+      .catch((err) =>
+        console.error("[NeonRealtime] seal stories failed:", err)
+      );
     return () => {
       cancelled = true;
     };
-  }, [activeConversationId, currentUserId, fetchMsgSealed, realtimeUrl]);
+  }, [fetchStoriesSealed, realtimeUrl, storiesAttempt]);
 
-  const refreshActiveConv = useCallback(
-    () => fetchMsgSealed(activeConversationId!),
-    [activeConversationId, fetchMsgSealed]
-  );
+  useEffect(() => {
+    if (!realtimeUrl || !currentUserId) return;
+    let cancelled = false;
+    fetchCallsSealed()
+      .then((q) => {
+        if (!cancelled) setCallsSealed(q);
+      })
+      .catch((err) => console.error("[NeonRealtime] seal calls failed:", err));
+    return () => {
+      cancelled = true;
+    };
+  }, [callsAttempt, currentUserId, fetchCallsSealed, realtimeUrl]);
+
+  useEffect(() => {
+    if (!realtimeUrl) return;
+    let cancelled = false;
+    fetchStoriesSealed()
+      .then((q) => {
+        if (!cancelled) setStoriesSealed(q);
+      })
+      .catch((err) =>
+        console.error("[NeonRealtime] seal stories failed:", err)
+      );
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchStoriesSealed, realtimeUrl, storiesAttempt]);
+
+  useEffect(() => {
+    if (!realtimeUrl || !currentUserId) return;
+    let cancelled = false;
+    fetchTypingSealed()
+      .then((q) => {
+        if (!cancelled) setTypingSealed(q);
+      })
+      .catch((err) => console.error("[NeonRealtime] seal typing failed:", err));
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUserId, fetchTypingSealed, realtimeUrl, typingAttempt]);
+
+  useEffect(() => {
+    if (!realtimeUrl) return;
+    let cancelled = false;
+    fetchStoriesSealed()
+      .then((q) => {
+        if (!cancelled) setStoriesSealed(q);
+      })
+      .catch((err) =>
+        console.error("[NeonRealtime] seal stories failed:", err)
+      );
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchStoriesSealed, realtimeUrl, storiesAttempt]);
+
+  useEffect(() => {
+    if (!realtimeUrl || !currentUserId) return;
+    let cancelled = false;
+    fetchMsgSealed()
+      .then((q) => {
+        if (!cancelled) setMsgSealed(q);
+      })
+      .catch((err) =>
+        console.error("[NeonRealtime] seal messages failed:", err)
+      );
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUserId, fetchMsgSealed, msgAttempt, realtimeUrl]);
 
   if (!realtimeUrl) return null;
 
@@ -279,41 +440,52 @@ export function NeonRealtimeSync() {
     <>
       {feedSealed && (
         <FeedSubscription
-          key={feedSealed.queryFingerprint}
+          key={`feed-${feedAttempt}-${feedSealed.queryFingerprint}`}
           sealedQuery={feedSealed}
           refreshQuery={fetchFeedSealed}
+          onRecover={recoverFeed}
+        />
+      )}
+      {storiesSealed && (
+        <StoriesSubscription
+          key={`stories-${storiesAttempt}-${storiesSealed.queryFingerprint}`}
+          sealedQuery={storiesSealed}
+          refreshQuery={fetchStoriesSealed}
+          onRecover={recoverStories}
         />
       )}
       {currentUser && notifSealed && (
         <NotificationSubscription
-          key={notifSealed.queryFingerprint}
+          key={`notif-${notifAttempt}-${notifSealed.queryFingerprint}`}
           sealedQuery={notifSealed}
           refreshQuery={fetchNotifSealed}
+          onRecover={recoverNotif}
         />
       )}
       {currentUser && callsSealed && (
         <CallsSubscription
-          key={callsSealed.queryFingerprint}
+          key={`calls-${callsAttempt}-${callsSealed.queryFingerprint}`}
           sealedQuery={callsSealed}
           refreshQuery={fetchCallsSealed}
+          onRecover={recoverCalls}
         />
       )}
       {currentUser && typingSealed && (
         <TypingSubscription
-          key={typingSealed.queryFingerprint}
+          key={`typing-${typingAttempt}-${typingSealed.queryFingerprint}`}
           sealedQuery={typingSealed}
           refreshQuery={fetchTypingSealed}
+          onRecover={recoverTyping}
         />
       )}
-      {currentUser &&
-        activeConversationId &&
-        msgSealed?.conversationId === activeConversationId && (
-          <ConversationSubscription
-            key={msgSealed.query.queryFingerprint}
-            sealedQuery={msgSealed.query}
-            refreshQuery={refreshActiveConv}
-          />
-        )}
+      {currentUser && msgSealed && (
+        <MessagesSubscription
+          key={`msg-${msgAttempt}-${msgSealed.queryFingerprint}`}
+          sealedQuery={msgSealed}
+          refreshQuery={fetchMsgSealed}
+          onRecover={recoverMsg}
+        />
+      )}
     </>
   );
 }

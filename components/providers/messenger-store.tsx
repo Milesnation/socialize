@@ -124,6 +124,13 @@ export function MessengerStoreProvider({
   );
   const startingCallRef = useRef(false);
   const dismissedCallIdsRef = useRef<Set<string>>(new Set());
+  const activeCallRef = useRef<ActiveCallState | null>(null);
+  const callStatusByIdRef = useRef<Map<string, string>>(new Map());
+  const hasInitialCallSnapshotRef = useRef(false);
+
+  useEffect(() => {
+    activeCallRef.current = activeCall;
+  }, [activeCall]);
 
   const activeConversationId = useMemo(() => {
     if (
@@ -251,69 +258,99 @@ export function MessengerStoreProvider({
     (rows: readonly RealtimeCallSnapshotRow[]) => {
       if (!currentUser) return;
 
+      const isInitial = !hasInitialCallSnapshotRef.current;
+      hasInitialCallSnapshotRef.current = true;
+
+      let shouldRefreshBootstrap = false;
+      for (const row of rows) {
+        const prevStatus = callStatusByIdRef.current.get(row.id);
+        if (
+          !isInitial &&
+          prevStatus !== row.status &&
+          (row.status === "ENDED" ||
+            row.status === "DECLINED" ||
+            row.status === "MISSED")
+        ) {
+          shouldRefreshBootstrap = true;
+        }
+        callStatusByIdRef.current.set(row.id, row.status);
+      }
+
+      const current = activeCallRef.current;
+
       // 1. Check if our currently active/ringing call was updated remotely (answered or ended!)
-      setActiveCall((current) => {
-        if (current && !current.callId.startsWith("call_sim_")) {
-          const match = rows.find((r) => r.id === current.callId);
-          if (match) {
-            if (
-              match.status === "ENDED" ||
-              match.status === "DECLINED" ||
-              match.status === "MISSED"
-            ) {
-              toast.info(
-                match.status === "DECLINED"
-                  ? `${current.peer.name} declined the call`
-                  : "Call ended"
-              );
-              void refreshBootstrap();
-              return null;
-            }
-            if (match.status === "ACTIVE" && current.phase !== "active") {
-              const answeredMs = parseUtcMs(match.answered_at);
-              return {
-                ...current,
-                phase: "active",
-                startedAtMs: answeredMs > 0 ? answeredMs : Date.now(),
-              };
-            }
+      if (current && !current.callId.startsWith("call_sim_")) {
+        const match = rows.find((r) => r.id === current.callId);
+        if (match) {
+          if (
+            match.status === "ENDED" ||
+            match.status === "DECLINED" ||
+            match.status === "MISSED"
+          ) {
+            toast.info(
+              match.status === "DECLINED"
+                ? `${current.peer.name} declined the call`
+                : match.status === "MISSED"
+                ? "Missed call"
+                : "Call ended"
+            );
+            setActiveCall(null);
+            void refreshBootstrap();
+            return;
           }
-          return current;
+          if (match.status === "ACTIVE" && current.phase !== "active") {
+            const answeredMs = parseUtcMs(match.answered_at);
+            setActiveCall((prev) =>
+              prev && prev.callId === current.callId
+                ? {
+                    ...prev,
+                    phase: "active",
+                    startedAtMs: answeredMs > 0 ? answeredMs : Date.now(),
+                  }
+                : prev
+            );
+          }
         }
-
-        // 2. Otherwise check for any fresh incoming RINGING call addressed to currentUser
-        const now = Date.now();
-        const incoming = rows.find((r) => {
-          if (r.callee_id !== currentUser.id) return false;
-          if (r.status !== "RINGING") return false;
-          if (dismissedCallIdsRef.current.has(r.id)) return false;
-          const startedMs = parseUtcMs(r.started_at);
-          return startedMs > 0 && now - startedMs < 120_000;
-        });
-        if (incoming && !current) {
-          return {
-            callId: incoming.id,
-            conversationId: incoming.conversation_id,
-            channelName: incoming.channel_name,
-            peer: {
-              id: incoming.caller_id,
-              username: incoming.caller_username,
-              name: incoming.caller_name,
-              avatarUrl: incoming.caller_avatar_url,
-            },
-            type: incoming.type === "VIDEO" ? "VIDEO" : "AUDIO",
-            direction: "incoming",
-            phase: "ringing",
-            startedAtMs: null,
-            micMuted: false,
-            cameraOff: incoming.type !== "VIDEO",
-            speakerMuted: false,
-            minimized: false,
-          };
+        if (shouldRefreshBootstrap) {
+          void refreshBootstrap();
         }
+        return;
+      }
 
-        return current;
+      // 2. Otherwise check for any fresh incoming RINGING call addressed to currentUser
+      const now = Date.now();
+      const incoming = rows.find((r) => {
+        if (r.callee_id !== currentUser.id) return false;
+        if (r.status !== "RINGING") return false;
+        if (dismissedCallIdsRef.current.has(r.id)) return false;
+        const startedMs = parseUtcMs(r.started_at);
+        return startedMs > 0 && now - startedMs < 120_000;
       });
+      if (incoming && !current) {
+        setActiveCall({
+          callId: incoming.id,
+          conversationId: incoming.conversation_id,
+          channelName: incoming.channel_name,
+          peer: {
+            id: incoming.caller_id,
+            username: incoming.caller_username,
+            name: incoming.caller_name,
+            avatarUrl: incoming.caller_avatar_url,
+          },
+          type: incoming.type === "VIDEO" ? "VIDEO" : "AUDIO",
+          direction: "incoming",
+          phase: "ringing",
+          startedAtMs: null,
+          micMuted: false,
+          cameraOff: incoming.type !== "VIDEO",
+          speakerMuted: false,
+          minimized: false,
+        });
+      }
+
+      if (shouldRefreshBootstrap) {
+        void refreshBootstrap();
+      }
     },
     [currentUser, refreshBootstrap]
   );

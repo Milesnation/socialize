@@ -38,6 +38,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { MessageBubble } from "@/components/messages/message-bubble";
 import { VoiceNoteRecorder } from "@/components/messages/voice-note-recorder";
+import {
+  ImageCropDialog,
+  POST_ASPECT_PRESETS,
+} from "@/components/ui/image-crop-dialog";
 import { useSocialStore } from "@/components/providers/social-store";
 import { useMessengerStore } from "@/components/providers/messenger-store";
 import { formatPostTimestamp } from "@/lib/format";
@@ -68,6 +72,7 @@ export function MessengerWorkspace() {
   const [search, setSearch] = useState("");
   const [draftText, setDraftText] = useState("");
   const [draftImage, setDraftImage] = useState<{ url: string; key: string } | null>(null);
+  const [pendingPhotoFile, setPendingPhotoFile] = useState<File | null>(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
   const [mobileShowThread, setMobileShowThread] = useState(false);
@@ -143,17 +148,22 @@ export function MessengerWorkspace() {
     setMobileShowThread(true);
   };
 
-  const handleImagePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImagePick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    if (file.size > 4 * 1024 * 1024) {
-      toast.error("Photo must be 4 MB or smaller.");
+    if (file.size > 20 * 1024 * 1024) {
+      toast.error("Photo must be 20 MB or smaller.");
       return;
     }
+    setPendingPhotoFile(file);
+  };
+
+  const handlePhotoCropConfirm = async (croppedFile: File) => {
+    setPendingPhotoFile(null);
     setUploadingPhoto(true);
     try {
-      const uploaded = await uploadFileToNeonStorage(file, "messages");
+      const uploaded = await uploadFileToNeonStorage(croppedFile, "messages");
       setDraftImage(uploaded);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Upload failed.");
@@ -760,6 +770,20 @@ export function MessengerWorkspace() {
           </div>
         </DialogContent>
       </Dialog>
+
+      <ImageCropDialog
+        file={pendingPhotoFile}
+        open={Boolean(pendingPhotoFile)}
+        onOpenChange={(next) => {
+          if (!next) setPendingPhotoFile(null);
+        }}
+        title="Resize & Frame Photo"
+        description="Zoom and drag to choose the exact visible area before sending."
+        confirmLabel="Use Photo"
+        presets={POST_ASPECT_PRESETS}
+        defaultPresetId="original"
+        onConfirm={handlePhotoCropConfirm}
+      />
     </>
   );
 }

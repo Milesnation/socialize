@@ -4,12 +4,15 @@ import { getSessionUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
 import {
   liveConversationMessagesQuery,
+  liveUserMessagesQuery,
   realtime,
 } from "@/lib/realtime/server";
 
-const bodySchema = z.object({
-  conversationId: z.string().min(1),
-});
+const bodySchema = z
+  .object({
+    conversationId: z.string().min(1).optional(),
+  })
+  .optional();
 
 export async function POST(request: Request) {
   const user = await getSessionUser();
@@ -17,30 +20,45 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const parsed = bodySchema.safeParse(await request.json());
+  let rawBody: unknown = undefined;
+  try {
+    const text = await request.text();
+    if (text.trim()) {
+      rawBody = JSON.parse(text);
+    }
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
+  }
+
+  const parsed = bodySchema.safeParse(rawBody);
   if (!parsed.success) {
     return NextResponse.json(
-      { error: "conversationId is required." },
+      { error: "Invalid conversationId." },
       { status: 400 }
     );
   }
 
-  const membership = await prisma.conversationParticipant.findUnique({
-    where: {
-      conversationId_userId: {
-        conversationId: parsed.data.conversationId,
-        userId: user.id,
+  const conversationId = parsed.data?.conversationId;
+
+  if (conversationId) {
+    const membership = await prisma.conversationParticipant.findUnique({
+      where: {
+        conversationId_userId: {
+          conversationId,
+          userId: user.id,
+        },
       },
-    },
-  });
-  if (!membership) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    });
+    if (!membership) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
   }
 
   try {
-    const sealed = await realtime.seal({
-      query: liveConversationMessagesQuery(parsed.data.conversationId, user.id),
-    });
+    const query = conversationId
+      ? liveConversationMessagesQuery(conversationId, user.id)
+      : liveUserMessagesQuery(user.id);
+    const sealed = await realtime.seal({ query });
     return NextResponse.json(sealed, {
       headers: { "Cache-Control": "private, no-store" },
     });

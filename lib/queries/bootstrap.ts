@@ -7,13 +7,42 @@ import type {
   MessageDTO,
   NotificationDTO,
   PostDTO,
+  StoryDTO,
   UserProfile,
 } from "@/lib/types";
 
+function resolveRealtimeUrl(): string | null {
+  const candidates = [
+    process.env.NEON_REALTIME_URL,
+    process.env.NEXT_PUBLIC_NEON_REALTIME_URL,
+  ];
+  for (const raw of candidates) {
+    if (!raw) continue;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith("$")) continue;
+    try {
+      const parsed = new URL(trimmed);
+      if (
+        parsed.protocol === "https:" ||
+        parsed.protocol === "http:" ||
+        parsed.protocol === "wss:" ||
+        parsed.protocol === "ws:"
+      ) {
+        return trimmed;
+      }
+    } catch {
+      // ignore invalid URL strings
+    }
+  }
+  return null;
+}
+
 export interface BootstrapPayload {
   currentUserId: string | null;
+  realtimeUrl: string | null;
   users: UserProfile[];
   posts: PostDTO[];
+  stories: StoryDTO[];
   comments: CommentDTO[];
   notifications: NotificationDTO[];
   conversations: ConversationDTO[];
@@ -23,7 +52,8 @@ export interface BootstrapPayload {
 export async function loadBootstrapData(
   viewerId: string | null
 ): Promise<BootstrapPayload> {
-  const [rawUsers, rawPosts, rawComments, viewerFollows, viewerFollowers] =
+  const now = new Date();
+  const [rawUsers, rawPosts, rawStories, rawComments, viewerFollows, viewerFollowers] =
     await Promise.all([
     prisma.user.findMany({
       orderBy: { createdAt: "asc" },
@@ -53,6 +83,28 @@ export async function loadBootstrapData(
           : false,
         _count: {
           select: { likes: true, comments: true, reposts: true },
+        },
+      },
+    }),
+    prisma.story.findMany({
+      where: { expiresAt: { gt: now } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: 100,
+      include: {
+        author: true,
+        views: {
+          orderBy: { viewedAt: "desc" },
+          include: {
+            viewer: {
+              select: {
+                id: true,
+                username: true,
+                name: true,
+                avatarUrl: true,
+                avatarKey: true,
+              },
+            },
+          },
         },
       },
     }),
@@ -146,6 +198,44 @@ export async function loadBootstrapData(
         repostedAt: latestOtherRepost
           ? latestOtherRepost.createdAt.toISOString()
           : null,
+      };
+    })
+  );
+
+  const stories: StoryDTO[] = await Promise.all(
+    rawStories.map(async (s) => {
+      const resolvedMedia = await resolveStoredMediaUrl(s.mediaUrl, s.mediaKey);
+      const isAuthor = viewerId === s.authorId;
+      const viewerHasViewed = Boolean(
+        isAuthor || (viewerId && s.views.some((v) => v.viewerId === viewerId))
+      );
+
+      return {
+        id: s.id,
+        authorId: s.authorId,
+        author: {
+          id: s.author.id,
+          username: s.author.username,
+          name: s.author.name,
+          avatarUrl: userAvatarMap.get(s.author.id) ?? s.author.avatarUrl,
+        },
+        mediaUrl: resolvedMedia,
+        caption: s.caption,
+        bgGradient: s.bgGradient,
+        createdAt: s.createdAt.toISOString(),
+        expiresAt: s.expiresAt.toISOString(),
+        viewsCount: s.views.length,
+        viewerHasViewed,
+        viewers: isAuthor
+          ? s.views.map((v) => ({
+              id: v.viewer.id,
+              username: v.viewer.username,
+              name: v.viewer.name,
+              avatarUrl:
+                userAvatarMap.get(v.viewer.id) ?? v.viewer.avatarUrl,
+              viewedAt: v.viewedAt.toISOString(),
+            }))
+          : undefined,
       };
     })
   );
@@ -257,7 +347,9 @@ export async function loadBootstrapData(
           },
           status: conv.status,
           isOnline: true as boolean,
-          isTyping: false as boolean,
+          isTyping: Boolean(
+            peerPart.typingUntil && peerPart.typingUntil.getTime() > Date.now()
+          ),
           unreadCount,
           lastMessageAt: conv.lastMessageAt.toISOString(),
         } as ConversationDTO;
@@ -300,8 +392,10 @@ export async function loadBootstrapData(
 
   return {
     currentUserId: viewerId,
+    realtimeUrl: resolveRealtimeUrl(),
     users,
     posts,
+    stories,
     comments,
     notifications,
     conversations,

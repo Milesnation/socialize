@@ -10,6 +10,7 @@ import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth/client";
+import { clearBootstrapCache } from "@/lib/client-cache";
 
 function AuthPageInner() {
   const params = useParams<{ path: string }>();
@@ -83,6 +84,7 @@ function AuthPageInner() {
         // Check if session is already active or if email verification code is required
         const sessionRes = await authClient.getSession();
         if (sessionRes.data?.user) {
+          clearBootstrapCache();
           toast.success("Account created! Welcome to Socialize.");
           window.location.href = "/";
           return;
@@ -110,6 +112,7 @@ function AuthPageInner() {
         return;
       }
 
+      clearBootstrapCache();
       toast.success("Welcome back to Socialize!");
       window.location.href = "/";
     } catch (err) {
@@ -170,6 +173,7 @@ function AuthPageInner() {
           setErrorMsg(res.error.message || "Invalid verification code.");
           return;
         }
+        clearBootstrapCache();
         toast.success("Email verified! Welcome to Socialize.");
         window.location.href = "/";
         return;
@@ -184,6 +188,7 @@ function AuthPageInner() {
           setErrorMsg(res.error.message || "Invalid verification code.");
           return;
         }
+        clearBootstrapCache();
         toast.success("Verified! Welcome back to Socialize.");
         window.location.href = "/";
         return;
@@ -200,6 +205,7 @@ function AuthPageInner() {
   const handleGoogleContinue = async () => {
     setErrorMsg(null);
     setPending(true);
+    clearBootstrapCache();
     try {
       const res = await authClient.signIn.social({
         provider: "google",

@@ -6,14 +6,23 @@ import {
   type RealtimeClient,
 } from "@neon/realtime/client";
 import { RealtimeProvider } from "@neon/realtime-react";
+import { useSocialStore } from "@/components/providers/social-store";
 
 let browserClient: RealtimeClient | null = null;
+let browserClientUrl: string | null = null;
 
-function getBrowserRealtimeClient(url: string): RealtimeClient {
-  if (!browserClient) {
-    browserClient = createRealtimeClient({ url });
+function getBrowserRealtimeClient(url: string): RealtimeClient | null {
+  try {
+    if (!browserClient || browserClientUrl !== url) {
+      browserClient?.close();
+      browserClient = createRealtimeClient({ url });
+      browserClientUrl = url;
+    }
+    return browserClient;
+  } catch (err) {
+    console.error("[RealtimeRoot] Invalid realtime URL:", url, err);
+    return null;
   }
-  return browserClient;
 }
 
 const subscribe = () => () => {};
@@ -25,7 +34,7 @@ export function RealtimeRoot({
   children: React.ReactNode;
   onReadyRender?: React.ReactNode;
 }) {
-  const realtimeUrl = process.env.NEXT_PUBLIC_NEON_REALTIME_URL;
+  const { realtimeUrl } = useSocialStore();
   const mounted = useSyncExternalStore(
     subscribe,
     () => true,

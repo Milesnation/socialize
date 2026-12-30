@@ -15,6 +15,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import {
+  AVATAR_ASPECT_PRESETS,
+  BANNER_ASPECT_PRESETS,
+  ImageCropDialog,
+} from "@/components/ui/image-crop-dialog";
 import { useSocialStore } from "@/components/providers/social-store";
 import { uploadFileToNeonStorage } from "@/lib/upload-client";
 import type { UserProfile } from "@/lib/types";
@@ -47,25 +52,37 @@ function EditProfileForm({
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingCrop, setPendingCrop] = useState<{
+    file: File;
+    folder: "avatars" | "banners";
+  } | null>(null);
 
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const bannerInputRef = useRef<HTMLInputElement>(null);
 
-  const handleImagePick = async (
+  const handleImagePick = (
     e: React.ChangeEvent<HTMLInputElement>,
     folder: "avatars" | "banners"
   ) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    if (file.size > 4 * 1024 * 1024) {
-      setError("Image must be 4 MB or smaller.");
+    if (file.size > 20 * 1024 * 1024) {
+      setError("Image must be 20 MB or smaller.");
       return;
     }
+    setError(null);
+    setPendingCrop({ file, folder });
+  };
+
+  const handleCropConfirm = async (croppedFile: File) => {
+    if (!pendingCrop) return;
+    const { folder } = pendingCrop;
+    setPendingCrop(null);
     setUploading(true);
     setError(null);
     try {
-      const uploaded = await uploadFileToNeonStorage(file, folder);
+      const uploaded = await uploadFileToNeonStorage(croppedFile, folder);
       if (folder === "avatars") {
         setAvatarUrl(uploaded.url);
         setAvatarKey(uploaded.key);
@@ -272,6 +289,31 @@ function EditProfileForm({
           </Button>
         </DialogFooter>
       </form>
+
+      <ImageCropDialog
+        file={pendingCrop?.file ?? null}
+        open={Boolean(pendingCrop)}
+        onOpenChange={(next) => {
+          if (!next) setPendingCrop(null);
+        }}
+        title={
+          pendingCrop?.folder === "avatars"
+            ? "Frame Profile Photo"
+            : "Frame Cover Banner"
+        }
+        description="Zoom and drag to position the visible portion of your image."
+        confirmLabel={
+          pendingCrop?.folder === "avatars" ? "Use Avatar" : "Use Banner"
+        }
+        presets={
+          pendingCrop?.folder === "avatars"
+            ? AVATAR_ASPECT_PRESETS
+            : BANNER_ASPECT_PRESETS
+        }
+        circularMask={pendingCrop?.folder === "avatars"}
+        maxOutputPx={pendingCrop?.folder === "avatars" ? 600 : 1600}
+        onConfirm={handleCropConfirm}
+      />
     </>
   );
 }

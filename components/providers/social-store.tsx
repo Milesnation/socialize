@@ -11,6 +11,11 @@ import React, {
 } from "react";
 import { toast } from "sonner";
 import { authClient } from "@/lib/auth/client";
+import {
+  clearBootstrapCache,
+  readBootstrapCache,
+  writeBootstrapCache,
+} from "@/lib/client-cache";
 import { isWithinEditWindow } from "@/lib/domain/edit-window";
 import { normalizeUsername, validateUsername } from "@/lib/domain/username";
 import { SSR_BASELINE_MS } from "@/lib/constants";
@@ -22,8 +27,16 @@ import type {
   NotificationDTO,
   PostDTO,
   PostImageItem,
+  StoryDTO,
   UserProfile,
 } from "@/lib/types";
+
+interface CreateStoryInput {
+  mediaUrl?: string | null;
+  mediaKey?: string | null;
+  caption?: string | null;
+  bgGradient?: string | null;
+}
 
 interface CreatePostInput {
   content: string;
@@ -48,10 +61,32 @@ interface UpdateProfileInput {
   bannerKey?: string | null;
 }
 
+function parseValidRealtimeUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.startsWith("$")) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      parsed.protocol === "https:" ||
+      parsed.protocol === "http:" ||
+      parsed.protocol === "wss:" ||
+      parsed.protocol === "ws:"
+    ) {
+      return trimmed;
+    }
+  } catch {
+    // ignore invalid URL
+  }
+  return null;
+}
+
 interface BootstrapResponse {
   currentUserId: string | null;
+  realtimeUrl?: string | null;
   users: UserProfile[];
   posts: PostDTO[];
+  stories?: StoryDTO[];
   comments: CommentDTO[];
   notifications: NotificationDTO[];
   conversations: ConversationDTO[];
@@ -61,10 +96,12 @@ interface BootstrapResponse {
 interface SocialStoreValue {
   nowMs: number;
   loading: boolean;
+  bootstrapError: boolean;
   users: UserProfile[];
   currentUser: UserProfile | null;
   isAuthenticated: boolean;
   posts: PostDTO[];
+  stories: StoryDTO[];
   comments: CommentDTO[];
   notifications: NotificationDTO[];
   conversations: ConversationDTO[];
@@ -74,6 +111,7 @@ interface SocialStoreValue {
   unreadNotificationsCount: number;
   devices: ActiveSessionDevice[];
   suggestedUsers: UserProfile[];
+  realtimeUrl: string | null;
   realtimeStatus: string;
   setRealtimeStatus: (status: string) => void;
   refreshBootstrap: () => Promise<void>;
@@ -90,6 +128,9 @@ interface SocialStoreValue {
     input: UpdatePostInput
   ) => Promise<{ ok: boolean; error?: string }>;
   deletePost: (postId: string) => Promise<void>;
+  createStory: (input: CreateStoryInput) => Promise<StoryDTO | null>;
+  deleteStory: (storyId: string) => Promise<void>;
+  markStoryViewed: (storyId: string) => Promise<void>;
   toggleLike: (postId: string) => Promise<void>;
   toggleRepost: (postId: string) => Promise<void>;
   toggleBookmark: (postId: string) => Promise<void>;
@@ -123,15 +164,20 @@ export function SocialStoreProvider({
 }) {
   const [nowMs, setNowMs] = useState<number>(SSR_BASELINE_MS);
   const [loading, setLoading] = useState<boolean>(true);
+  const [bootstrapError, setBootstrapError] = useState<boolean>(false);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [posts, setPosts] = useState<PostDTO[]>([]);
+  const [stories, setStories] = useState<StoryDTO[]>([]);
   const [comments, setComments] = useState<CommentDTO[]>([]);
   const [notifications, setNotifications] = useState<NotificationDTO[]>([]);
   const [conversations, setConversations] = useState<ConversationDTO[]>([]);
   const [messages, setMessages] = useState<MessageDTO[]>([]);
   const [devices, setDevices] = useState<ActiveSessionDevice[]>([]);
   const [suggestSeed, setSuggestSeed] = useState(0);
+  const [realtimeUrl, setRealtimeUrl] = useState<string | null>(() =>
+    parseValidRealtimeUrl(process.env.NEXT_PUBLIC_NEON_REALTIME_URL)
+  );
   const [realtimeStatus, setRealtimeStatus] = useState("connecting");
   const [composerOpen, setComposerOpen] = useState(false);
   const [authPromptOpen, setAuthPromptOpen] = useState(false);
@@ -140,52 +186,149 @@ export function SocialStoreProvider({
   );
 
   const fetchingRef = useRef(false);
+  const pendingRefreshRef = useRef(false);
+  const lastFetchedAtRef = useRef(0);
 
-  const refreshBootstrap = useCallback(async () => {
-    if (fetchingRef.current) return;
-    fetchingRef.current = true;
-    try {
-      const res = await fetch("/api/bootstrap", { cache: "no-store" });
-      if (!res.ok) return;
-      const data = (await res.json()) as BootstrapResponse;
+  const applyBootstrap = useCallback(
+    (data: BootstrapResponse, options?: { persist?: boolean }) => {
       setCurrentUserId(data.currentUserId);
+      const serverRealtimeUrl = parseValidRealtimeUrl(data.realtimeUrl);
+      if (serverRealtimeUrl) {
+        setRealtimeUrl(serverRealtimeUrl);
+      }
       setUsers(data.users);
       setPosts(data.posts);
+      setStories(data.stories ?? []);
       setComments(data.comments);
       setNotifications(data.notifications);
-      setConversations(data.conversations);
+      setConversations((prev) => {
+        const prevTyping = new Map(prev.map((c) => [c.id, c.isTyping]));
+        return data.conversations.map((c) => ({
+          ...c,
+          isTyping: c.isTyping || Boolean(prevTyping.get(c.id)),
+        }));
+      });
       setMessages(data.messages);
+      setBootstrapError(false);
+
+      if (options?.persist !== false) {
+        writeBootstrapCache({
+          currentUserId: data.currentUserId,
+          realtimeUrl: serverRealtimeUrl ?? data.realtimeUrl ?? null,
+          users: data.users,
+          posts: data.posts,
+          stories: data.stories ?? [],
+          comments: data.comments,
+          notifications: data.notifications,
+          conversations: data.conversations,
+          messages: data.messages,
+        });
+      }
+    },
+    []
+  );
+
+  const refreshBootstrap = useCallback(async () => {
+    if (fetchingRef.current) {
+      pendingRefreshRef.current = true;
+      return;
+    }
+    fetchingRef.current = true;
+    try {
+      do {
+        pendingRefreshRef.current = false;
+        const res = await fetch("/api/bootstrap", {
+          cache: "no-store",
+          credentials: "same-origin",
+        });
+        if (!res.ok) {
+          setBootstrapError(true);
+          break;
+        }
+        const data = (await res.json()) as BootstrapResponse;
+        lastFetchedAtRef.current = Date.now();
+        applyBootstrap(data);
+      } while (pendingRefreshRef.current);
     } catch (err) {
       console.error("[refreshBootstrap]", err);
+      setBootstrapError(true);
     } finally {
       setLoading(false);
       fetchingRef.current = false;
     }
-  }, []);
+  }, [applyBootstrap]);
 
-  // Load initial data from Lakebase Postgres + Neon Auth on mount
+  // Hydrate immediately from browser cache (stale-while-revalidate),
+  // then load fresh data from Lakebase Postgres + Neon Auth with automatic retries.
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/bootstrap", { cache: "no-store" })
-      .then((res) => (res.ok ? (res.json() as Promise<BootstrapResponse>) : null))
-      .then((data) => {
-        if (cancelled || !data) return;
-        setCurrentUserId(data.currentUserId);
-        setUsers(data.users);
-        setPosts(data.posts);
-        setComments(data.comments);
-        setNotifications(data.notifications);
-        setConversations(data.conversations);
-        setMessages(data.messages);
-      })
-      .catch((err) => console.error("[initialBootstrap]", err))
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+
+    const cached = readBootstrapCache();
+    if (cached) {
+      queueMicrotask(() => {
+        if (cancelled) return;
+        applyBootstrap(cached, { persist: false });
+        setLoading(false);
       });
+    }
+
+    const retryDelays = [0, 800, 2000, 4000];
+
+    async function loadWithRetry() {
+      for (let attempt = 0; attempt < retryDelays.length; attempt++) {
+        if (cancelled) return;
+        const delay = retryDelays[attempt];
+        if (delay > 0) {
+          await new Promise((resolve) => setTimeout(resolve, delay));
+          if (cancelled) return;
+        }
+        try {
+          const res = await fetch("/api/bootstrap", {
+            cache: "no-store",
+            credentials: "same-origin",
+          });
+          if (!res.ok) {
+            throw new Error(`Bootstrap HTTP ${res.status}`);
+          }
+          const data = (await res.json()) as BootstrapResponse;
+          if (cancelled) return;
+          lastFetchedAtRef.current = Date.now();
+          applyBootstrap(data);
+          setLoading(false);
+          return;
+        } catch (err) {
+          console.error(`[initialBootstrap attempt ${attempt + 1}]`, err);
+        }
+      }
+      if (!cancelled) {
+        setBootstrapError(true);
+        setLoading(false);
+      }
+    }
+
+    void loadWithRetry();
+
+    const handleVisibility = () => {
+      if (
+        document.visibilityState === "visible" &&
+        Date.now() - lastFetchedAtRef.current > 30_000
+      ) {
+        void refreshBootstrap();
+      }
+    };
+    const handleOnline = () => {
+      void refreshBootstrap();
+    };
+
+    document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("online", handleOnline);
+
     return () => {
       cancelled = true;
+      document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("online", handleOnline);
     };
-  }, []);
+  }, [applyBootstrap, refreshBootstrap]);
 
   // Load active sessions from Neon Auth when signed in
   useEffect(() => {
@@ -286,6 +429,7 @@ export function SocialStoreProvider({
 
   const signOut = useCallback(async () => {
     try {
+      clearBootstrapCache();
       await authClient.signOut();
       toast.info("Signed out cleanly.");
       // Full page reload resets Realtime subscriptions cleanly on session change
@@ -415,6 +559,64 @@ export function SocialStoreProvider({
         )
       );
       toast.success("Post deleted.");
+    },
+    [currentUser]
+  );
+
+  const createStory = useCallback(
+    async (input: CreateStoryInput): Promise<StoryDTO | null> => {
+      if (!currentUser) {
+        requireAuth("share a story");
+        return null;
+      }
+      const res = await fetch("/api/stories", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        story?: StoryDTO;
+        error?: string;
+      };
+      if (!res.ok || !data.story) {
+        toast.error(data.error || "Could not share story.");
+        return null;
+      }
+      const created = data.story;
+      setStories((prev) =>
+        prev.some((s) => s.id === created.id) ? prev : [...prev, created]
+      );
+      toast.success("Story shared! Visible for 24 hours.");
+      return created;
+    },
+    [currentUser, requireAuth]
+  );
+
+  const deleteStory = useCallback(
+    async (storyId: string) => {
+      if (!currentUser) return;
+      const res = await fetch(`/api/stories/${storyId}`, { method: "DELETE" });
+      if (!res.ok) {
+        toast.error("Failed to delete story.");
+        return;
+      }
+      setStories((prev) => prev.filter((s) => s.id !== storyId));
+      toast.success("Story deleted.");
+    },
+    [currentUser]
+  );
+
+  const markStoryViewed = useCallback(
+    async (storyId: string) => {
+      if (!currentUser) return;
+      setStories((prev) =>
+        prev.map((s) =>
+          s.id === storyId ? { ...s, viewerHasViewed: true } : s
+        )
+      );
+      await fetch(`/api/stories/${storyId}/view`, { method: "POST" }).catch(
+        () => undefined
+      );
     },
     [currentUser]
   );
@@ -787,6 +989,7 @@ export function SocialStoreProvider({
     if (typeof deleteUserFn === "function") {
       await deleteUserFn().catch(() => undefined);
     }
+    clearBootstrapCache();
     await authClient.signOut().catch(() => undefined);
     toast.success("Account deleted.");
     window.location.href = "/";
@@ -812,10 +1015,12 @@ export function SocialStoreProvider({
   const value: SocialStoreValue = {
     nowMs,
     loading,
+    bootstrapError,
     users,
     currentUser,
     isAuthenticated,
     posts,
+    stories,
     comments,
     notifications,
     conversations,
@@ -825,6 +1030,7 @@ export function SocialStoreProvider({
     unreadNotificationsCount,
     devices: currentUserId ? devices : [],
     suggestedUsers,
+    realtimeUrl,
     realtimeStatus,
     setRealtimeStatus,
     refreshBootstrap,
@@ -839,6 +1045,9 @@ export function SocialStoreProvider({
     createPost,
     updatePost,
     deletePost,
+    createStory,
+    deleteStory,
+    markStoryViewed,
     toggleLike,
     toggleRepost,
     toggleBookmark,

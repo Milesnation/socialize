@@ -77,6 +77,8 @@ model User {
   messageReactions       MessageReaction[]
   callsInitiated         CallSession[]             @relation("CallCaller")
   callsReceived          CallSession[]             @relation("CallCallee")
+  stories                Story[]
+  storyViews             StoryView[]
 }
 
 model Post {
@@ -288,4 +290,33 @@ model MessageReaction {
 
   @@unique([messageId, userId, emoji])
   @@index([messageId])
+}
+
+model Story {
+  id         String   @id @default(cuid())
+  authorId   String
+  mediaUrl   String?
+  mediaKey   String?
+  caption    String?
+  bgGradient String?
+  createdAt  DateTime @default(now())
+  expiresAt  DateTime
+
+  author User        @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  views  StoryView[]
+
+  @@index([expiresAt(sort: Desc), createdAt(sort: Asc)])
+  @@index([authorId, expiresAt(sort: Desc)])
+}
+
+model StoryView {
+  storyId  String
+  viewerId String
+  viewedAt DateTime @default(now())
+
+  story  Story @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  viewer User  @relation(fields: [viewerId], references: [id], onDelete: Cascade)
+
+  @@id([storyId, viewerId])
+  @@index([viewerId])
 }

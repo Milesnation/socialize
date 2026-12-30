@@ -5,7 +5,7 @@ export interface UploadedObjectResult {
 
 export async function uploadFileToNeonStorage(
   file: File | Blob,
-  folder: "posts" | "avatars" | "banners" | "voice" | "messages",
+  folder: "posts" | "avatars" | "banners" | "voice" | "messages" | "stories",
   filename?: string
 ): Promise<UploadedObjectResult> {
   const form = new FormData();

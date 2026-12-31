@@ -48,6 +48,15 @@ export function AgoraCallEngine({
   const localAudioRef = useRef<IMicrophoneAudioTrack | null>(null);
   const localVideoRef = useRef<ICameraVideoTrack | null>(null);
   const remoteUserRef = useRef<IAgoraRTCRemoteUser | null>(null);
+  const cameraBusyRef = useRef(false);
+  const unmountedRef = useRef(false);
+
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+    };
+  }, []);
 
   // Live refs so async Agora callbacks never read stale closures
   const localContainerRef = useRef(localVideoContainer);
@@ -87,10 +96,11 @@ export function AgoraCallEngine({
   }, [onRemoteJoined]);
 
   const [joined, setJoined] = useState(false);
+  const [cameraSyncTick, setCameraSyncTick] = useState(0);
   const [remoteJoined, setRemoteJoined] = useState(false);
   const [remoteHasVideo, setRemoteHasVideo] = useState(false);
   const [localHasVideo, setLocalHasVideo] = useState(false);
-  const [connectionLabel, setConnectionLabel] = useState("Connecting to Agora…");
+  const [connectionLabel, setConnectionLabel] = useState("Connecting…");
 
   useEffect(() => {
     onStateRef.current({
@@ -117,7 +127,7 @@ export function AgoraCallEngine({
         client.on("user-joined", (user) => {
           remoteUserRef.current = user;
           setRemoteJoined(true);
-          setConnectionLabel("Connected · Agora HD");
+          setConnectionLabel("Connected");
           onRemoteJoinedRef.current?.();
         });
 
@@ -125,7 +135,7 @@ export function AgoraCallEngine({
           await client.subscribe(user, mediaType);
           remoteUserRef.current = user;
           setRemoteJoined(true);
-          setConnectionLabel("Connected · Agora HD");
+          setConnectionLabel("Connected");
           onRemoteJoinedRef.current?.();
 
           if (mediaType === "video") {
@@ -153,7 +163,7 @@ export function AgoraCallEngine({
           remoteUserRef.current = null;
           setRemoteJoined(false);
           setRemoteHasVideo(false);
-          setConnectionLabel("Peer left channel");
+          setConnectionLabel("Peer left");
         });
 
         await client.join(appId, channelName, token, uid);
@@ -161,14 +171,13 @@ export function AgoraCallEngine({
           await client.leave();
           return;
         }
-        setJoined(true);
-        setConnectionLabel("Agora channel ready");
+        setConnectionLabel("Connected");
 
         // Subscribe to any remote peer already publishing in the channel
         for (const existing of client.remoteUsers) {
           remoteUserRef.current = existing;
           setRemoteJoined(true);
-          setConnectionLabel("Connected · Agora HD");
+          setConnectionLabel("Connected");
           onRemoteJoinedRef.current?.();
           if (existing.hasAudio) {
             await client.subscribe(existing, "audio");
@@ -197,7 +206,7 @@ export function AgoraCallEngine({
           localAudioRef.current = micTrack;
           tracksToPublish.push(micTrack);
         } catch (err) {
-          console.warn("[Agora mic unavailable]", err);
+          console.warn("[Call mic unavailable]", err);
           if (!cancelled) {
             toast.warning(
               "Microphone permission was denied — you can still hear the call."
@@ -206,6 +215,7 @@ export function AgoraCallEngine({
         }
 
         if (callType === "VIDEO" && !cameraOffRef.current) {
+          cameraBusyRef.current = true;
           try {
             const camTrack = await AgoraRTC.createCameraVideoTrack();
             if (cancelled) {
@@ -219,25 +229,31 @@ export function AgoraCallEngine({
             }
             tracksToPublish.push(camTrack);
           } catch (err) {
-            console.warn("[Agora camera unavailable]", err);
+            console.warn("[Call camera unavailable]", err);
             if (!cancelled) {
               toast.warning(
                 "Camera unavailable or permission denied — continuing with audio."
               );
             }
+          } finally {
+            cameraBusyRef.current = false;
           }
         }
 
         if (tracksToPublish.length > 0 && !cancelled) {
           await client.publish(tracksToPublish);
         }
-      } catch (err) {
-        console.error("[Agora connect error]", err);
+
+        // Only mark joined after initial tracks are created & published so
+        // the camera-toggle effect never races to publish a duplicate video track.
         if (!cancelled) {
-          const msg =
-            err instanceof Error ? err.message : "Could not connect to Agora.";
-          setConnectionLabel("Agora connection failed");
-          toast.error(`Call connection failed: ${msg}`);
+          setJoined(true);
+        }
+      } catch (err) {
+        console.error("[Call connect error]", err);
+        if (!cancelled) {
+          setConnectionLabel("Connection interrupted");
+          toast.error("Couldn't connect call. Please check permissions and try again.");
         }
       }
     }
@@ -296,7 +312,13 @@ export function AgoraCallEngine({
         setLocalHasVideo(!cameraOff);
         return;
       }
-      if (!cameraOff && clientRef.current) {
+      if (!cameraOff && clientRef.current && !cameraBusyRef.current) {
+        const alreadyPublishedVideo = clientRef.current.localTracks.some(
+          (t) => t.trackMediaType === "video"
+        );
+        if (alreadyPublishedVideo) return;
+
+        cameraBusyRef.current = true;
         try {
           const { default: AgoraRTC } = await import("agora-rtc-sdk-ng");
           const camTrack = await AgoraRTC.createCameraVideoTrack();
@@ -309,9 +331,19 @@ export function AgoraCallEngine({
           if (localContainerRef.current) camTrack.play(localContainerRef.current);
           await clientRef.current.publish([camTrack]);
         } catch (err) {
-          console.warn("[Agora camera toggle failed]", err);
+          console.warn("[Call camera toggle failed]", err);
           if (!cancelled) {
             toast.warning("Could not turn on camera — check browser permissions.");
+          }
+        } finally {
+          cameraBusyRef.current = false;
+          if (
+            cancelled &&
+            !unmountedRef.current &&
+            !cameraOffRef.current &&
+            !localVideoRef.current
+          ) {
+            setCameraSyncTick((n) => n + 1);
           }
         }
       }
@@ -321,7 +353,7 @@ export function AgoraCallEngine({
     return () => {
       cancelled = true;
     };
-  }, [callType, cameraOff, joined]);
+  }, [callType, cameraOff, cameraSyncTick, joined]);
 
   // 5. React to live Speaker mute toggle
   useEffect(() => {

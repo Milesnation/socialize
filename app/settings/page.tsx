@@ -1,13 +1,13 @@
 "use client";
 
 import React, { useState, useSyncExternalStore } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
   Check,
   CheckCircle2,
   ChevronDown,
+  EyeOff,
   Laptop,
   Link2,
   Lock,
@@ -15,15 +15,17 @@ import {
   Mail,
   Monitor,
   Moon,
+  Shield,
   ShieldAlert,
   Smartphone,
   Sun,
   Tablet,
   Trash2,
   User as UserIcon,
+  Users,
 } from "lucide-react";
 import { toast } from "sonner";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -47,7 +49,7 @@ import { useSocialStore } from "@/components/providers/social-store";
 import { authClient } from "@/lib/auth/client";
 import { cn } from "@/lib/utils";
 
-type SettingsTab = "preferences" | "security" | "danger";
+type SettingsTab = "preferences" | "privacy" | "security" | "danger";
 
 export default function SettingsPage() {
   const router = useRouter();
@@ -62,13 +64,18 @@ export default function SettingsPage() {
     isAuthenticated,
     devices,
     revokeDevice,
+    updatePrivacySettings,
     updateAccountEmail,
+    openAuthModal,
     signOut,
     deleteAccount,
   } = useSocialStore();
 
   const [tab, setTab] = useState<SettingsTab>("preferences");
   const [editProfileOpen, setEditProfileOpen] = useState(false);
+  const [savingPrivacyKey, setSavingPrivacyKey] = useState<
+    "hideFollowers" | "hideFollowing" | null
+  >(null);
   const [newEmail, setNewEmail] = useState(currentUser?.email ?? "");
   const [googleConnected, setGoogleConnected] = useState(true);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -84,20 +91,31 @@ export default function SettingsPage() {
           Sign in to manage your account
         </h1>
         <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-          Manage your email, connected accounts, active devices, theme, and account deletion.
+          Manage your profile privacy, email, connected accounts, active devices, theme, and account deletion.
         </p>
-        <Link
-          href="/auth/sign-in"
-          className={cn(
-            buttonVariants({ variant: "default" }),
-            "mt-5 rounded-full px-6 font-semibold"
-          )}
+        <Button
+          type="button"
+          onClick={() => openAuthModal("sign-in", "manage your settings")}
+          className="mt-5 rounded-full px-6 font-semibold"
         >
           Sign In
-        </Link>
+        </Button>
       </div>
     );
   }
+
+  const handlePrivacyToggle = async (
+    key: "hideFollowers" | "hideFollowing",
+    nextValue: boolean
+  ) => {
+    if (savingPrivacyKey) return;
+    setSavingPrivacyKey(key);
+    try {
+      await updatePrivacySettings({ [key]: nextValue });
+    } finally {
+      setSavingPrivacyKey(null);
+    }
+  };
 
   const handleEmailSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -130,6 +148,7 @@ export default function SettingsPage() {
         >
           {[
             { id: "preferences" as const, label: "Profile & Theme", icon: UserIcon },
+            { id: "privacy" as const, label: "Privacy", icon: Shield },
             { id: "security" as const, label: "Email, Accounts & Devices", icon: Link2 },
             { id: "danger" as const, label: "Danger Zone", icon: ShieldAlert },
           ].map((item) => {
@@ -272,7 +291,116 @@ export default function SettingsPage() {
         </div>
       )}
 
-      {/* Tab 2: Email, Connected Accounts & Active Devices */}
+      {/* Tab 2: Privacy */}
+      {tab === "privacy" && (
+        <div className="flex flex-col gap-4">
+          <section className="surface-card p-5">
+            <div className="flex items-center gap-2">
+              <Shield className="size-4 text-primary" />
+              <h2 className="text-sm font-bold text-foreground">
+                Profile Connections Privacy
+              </h2>
+            </div>
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+              Choose whether other people can view your followers and following lists from your profile. Your follower and following counts will always remain visible, and you can always view your own lists.
+            </p>
+
+            <div className="mt-4 flex flex-col gap-3">
+              {/* Hide Followers List */}
+              <div className="flex items-center justify-between gap-4 rounded-2xl border border-border/80 bg-muted/30 p-4">
+                <div className="flex items-start gap-3">
+                  <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl bg-card border border-border/60 text-primary">
+                    <Users className="size-4" />
+                  </span>
+                  <div>
+                    <p className="text-sm font-semibold text-foreground">
+                      Hide followers list
+                    </p>
+                    <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                      Keep your followers count visible, but show other users a &ldquo;User privacy protected&rdquo; message when they click your followers.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={Boolean(currentUser.hideFollowers)}
+                  aria-label="Hide followers list"
+                  disabled={savingPrivacyKey !== null}
+                  onClick={() =>
+                    void handlePrivacyToggle(
+                      "hideFollowers",
+                      !Boolean(currentUser.hideFollowers)
+                    )
+                  }
+                  className={cn(
+                    "relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:cursor-not-allowed disabled:opacity-60",
+                    currentUser.hideFollowers
+                      ? "bg-primary"
+                      : "bg-muted-foreground/30"
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "pointer-events-none block size-5 rounded-full bg-white shadow-sm transition-transform",
+                      currentUser.hideFollowers
+                        ? "translate-x-5"
+                        : "translate-x-0"
+                    )}
+                  />
+                </button>
+              </div>
+
+              {/* Hide Following List */}
+              <div className="flex items-center justify-between gap-4 rounded-2xl border border-border/80 bg-muted/30 p-4">
+                <div className="flex items-start gap-3">
+                  <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl bg-card border border-border/60 text-primary">
+                    <EyeOff className="size-4" />
+                  </span>
+                  <div>
+                    <p className="text-sm font-semibold text-foreground">
+                      Hide following list
+                    </p>
+                    <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                      Keep your following count visible, but show other users a &ldquo;User privacy protected&rdquo; message when they click who you follow.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={Boolean(currentUser.hideFollowing)}
+                  aria-label="Hide following list"
+                  disabled={savingPrivacyKey !== null}
+                  onClick={() =>
+                    void handlePrivacyToggle(
+                      "hideFollowing",
+                      !Boolean(currentUser.hideFollowing)
+                    )
+                  }
+                  className={cn(
+                    "relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:cursor-not-allowed disabled:opacity-60",
+                    currentUser.hideFollowing
+                      ? "bg-primary"
+                      : "bg-muted-foreground/30"
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "pointer-events-none block size-5 rounded-full bg-white shadow-sm transition-transform",
+                      currentUser.hideFollowing
+                        ? "translate-x-5"
+                        : "translate-x-0"
+                    )}
+                  />
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* Tab 3: Email, Connected Accounts & Active Devices */}
       {tab === "security" && (
         <div className="flex flex-col gap-4">
           {/* Primary Email (Neon Auth single changeable primary email) */}

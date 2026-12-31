@@ -80,14 +80,14 @@ function SearchContent() {
             aria-selected={tab === "posts"}
             onClick={() => setTab("posts")}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold tabular-nums transition-colors",
+              "inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-colors",
               tab === "posts"
                 ? "bg-primary text-primary-foreground shadow-xs"
                 : "bg-muted text-muted-foreground hover:text-foreground"
             )}
           >
             <FileText className="size-3.5" />
-            Posts ({matchingPosts.length})
+            Posts
           </button>
           <button
             type="button"
@@ -95,14 +95,14 @@ function SearchContent() {
             aria-selected={tab === "users"}
             onClick={() => setTab("users")}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold tabular-nums transition-colors",
+              "inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-colors",
               tab === "users"
                 ? "bg-primary text-primary-foreground shadow-xs"
                 : "bg-muted text-muted-foreground hover:text-foreground"
             )}
           >
             <Users className="size-3.5" />
-            People ({matchingUsers.length})
+            People
           </button>
         </div>
       </div>

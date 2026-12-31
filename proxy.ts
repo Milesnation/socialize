@@ -11,6 +11,7 @@ export default auth.middleware({
     "/api/posts",
     "/api/search",
     "/api/profiles",
+    "/api/users/suggested",
     "/api/realtime/feed",
     "/api/realtime/stories",
     "/api/health",
@@ -19,6 +20,6 @@ export default auth.middleware({
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|manifest.json|sw.js|icons/|images/).*)",
+    "/((?!_next/static|_next/image|favicon.ico|manifest.json|sw.js|icons/|images/|api/media/).*)",
   ],
 };

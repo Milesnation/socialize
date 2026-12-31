@@ -7,6 +7,7 @@ import { resolveStoredMediaUrl } from "@/lib/storage";
 
 const commentSchema = z.object({
   content: z.string().trim().min(1).max(300),
+  parentId: z.string().min(1).nullable().optional(),
 });
 
 export async function POST(
@@ -35,24 +36,49 @@ export async function POST(
     return NextResponse.json({ error: "Post not found." }, { status: 404 });
   }
 
+  let resolvedParentId: string | null = null;
+  let parentAuthorId: string | null = null;
+  if (parsed.data.parentId) {
+    const parent = await prisma.comment.findUnique({
+      where: { id: parsed.data.parentId },
+      select: { id: true, postId: true, parentId: true, authorId: true },
+    });
+    if (!parent || parent.postId !== postId) {
+      return NextResponse.json(
+        { error: "Parent comment not found." },
+        { status: 404 }
+      );
+    }
+    // Keep threads 1 level deep so mobile stays clean and readable
+    resolvedParentId = parent.parentId ?? parent.id;
+    parentAuthorId = parent.authorId;
+  }
+
   const created = await prisma.comment.create({
     data: {
       postId,
       authorId: user.id,
+      parentId: resolvedParentId,
       content: parsed.data.content,
     },
     include: { author: true },
   });
 
-  if (post.authorId !== user.id) {
-    await prisma.notification.create({
-      data: {
+  const recipients = new Set<string>();
+  if (post.authorId !== user.id) recipients.add(post.authorId);
+  if (parentAuthorId && parentAuthorId !== user.id) {
+    recipients.add(parentAuthorId);
+  }
+
+  if (recipients.size > 0) {
+    await prisma.notification.createMany({
+      data: Array.from(recipients).map((recipientId) => ({
         actorId: user.id,
-        recipientId: post.authorId,
+        recipientId,
         postId,
         commentId: created.id,
         type: "COMMENT",
-      },
+      })),
     });
   }
 
@@ -67,6 +93,7 @@ export async function POST(
         id: created.id,
         postId: created.postId,
         authorId: created.authorId,
+        parentId: created.parentId,
         author: {
           id: created.author.id,
           username: created.author.username,
@@ -74,6 +101,7 @@ export async function POST(
           avatarUrl,
         },
         content: created.content,
+        reactions: [],
         createdAt: created.createdAt.toISOString(),
         editedAt: null,
       },

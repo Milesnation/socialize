@@ -71,6 +71,27 @@ export async function DELETE(
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  await prisma.comment.delete({ where: { id } });
-  return NextResponse.json({ deleted: true, id });
+  const { deletedCount, commentsCount } = await prisma.$transaction(
+    async (tx) => {
+      const beforeCount = await tx.comment.count({
+        where: { postId: existing.postId },
+      });
+      await tx.comment.delete({ where: { id } });
+      const afterCount = await tx.comment.count({
+        where: { postId: existing.postId },
+      });
+      return {
+        deletedCount: Math.max(1, beforeCount - afterCount),
+        commentsCount: afterCount,
+      };
+    }
+  );
+
+  return NextResponse.json({
+    deleted: true,
+    id,
+    postId: existing.postId,
+    deletedCount,
+    commentsCount,
+  });
 }

@@ -50,9 +50,14 @@ import { cn } from "@/lib/utils";
 interface PostCardProps {
   post: PostDTO;
   isDetailView?: boolean;
+  priority?: boolean;
 }
 
-export function PostCard({ post, isDetailView = false }: PostCardProps) {
+export function PostCard({
+  post,
+  isDetailView = false,
+  priority = false,
+}: PostCardProps) {
   const {
     nowMs,
     currentUser,
@@ -252,7 +257,7 @@ export function PostCard({ post, isDetailView = false }: PostCardProps) {
         )}
 
         {/* Images (1 to 4 responsive grid + lightbox) */}
-        <PostImageGrid images={post.images} />
+        <PostImageGrid images={post.images} priority={priority || isDetailView} />
 
         {/* Desktop Engagement Footer (echoing website-ui.png) */}
         <div className="mt-4 hidden items-center justify-between border-t border-border/70 pt-3 sm:flex">

@@ -83,7 +83,7 @@ export async function getSessionUser(): Promise<User | null> {
     : email;
 
   try {
-    return await prisma.user.create({
+    const created = await prisma.user.create({
       data: {
         authUserId: authUser.id,
         email: safeEmail,
@@ -92,6 +92,39 @@ export async function getSessionUser(): Promise<User | null> {
         avatarUrl: authUser.image ?? null,
       },
     });
+
+    // Auto-follow the platform founder account for newly registered users
+    const founder = await prisma.user
+      .findFirst({
+        where: {
+          OR: [
+            { email: { equals: "balamichael23@gmail.com", mode: "insensitive" } },
+            { username: { equals: "milesnation", mode: "insensitive" } },
+          ],
+        },
+        select: { id: true },
+      })
+      .catch(() => null);
+
+    if (founder && founder.id !== created.id) {
+      await prisma.follow
+        .upsert({
+          where: {
+            followerId_followingId: {
+              followerId: created.id,
+              followingId: founder.id,
+            },
+          },
+          update: {},
+          create: {
+            followerId: created.id,
+            followingId: founder.id,
+          },
+        })
+        .catch(() => undefined);
+    }
+
+    return created;
   } catch (err) {
     // Handle concurrent first-sign-in race where another request created the row first
     const raced = await prisma.user.findUnique({

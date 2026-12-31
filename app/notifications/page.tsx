@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Bell,
@@ -69,8 +69,15 @@ export default function NotificationsPage() {
     unreadNotificationsCount,
     markNotificationRead,
     markAllNotificationsRead,
+    openAuthModal,
   } = useSocialStore();
   const [filter, setFilter] = useState<"all" | "unread">("all");
+
+  // Auto-mark notifications as read as soon as the user opens or views this tab
+  useEffect(() => {
+    if (!isAuthenticated || unreadNotificationsCount === 0) return;
+    void markAllNotificationsRead({ silent: true });
+  }, [isAuthenticated, markAllNotificationsRead, unreadNotificationsCount]);
 
   if (!isAuthenticated) {
     return (
@@ -84,15 +91,16 @@ export default function NotificationsPage() {
         <p className="mt-1 max-w-sm text-sm text-muted-foreground">
           See follows, likes, reposts, and exact comment replies in real time.
         </p>
-        <Link
-          href="/auth/sign-in"
+        <button
+          type="button"
+          onClick={() => openAuthModal("sign-in", "view notifications")}
           className={cn(
             buttonVariants({ variant: "default" }),
             "mt-5 rounded-full px-6 font-semibold"
           )}
         >
           Sign In
-        </Link>
+        </button>
       </div>
     );
   }
@@ -156,7 +164,7 @@ export default function NotificationsPage() {
               type="button"
               variant="outline"
               size="sm"
-              onClick={markAllNotificationsRead}
+              onClick={() => void markAllNotificationsRead()}
               className="rounded-full text-xs font-semibold"
             >
               <CheckCheck className="size-3.5 text-primary" />

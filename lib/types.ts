@@ -14,6 +14,8 @@ export interface UserProfile {
   postsCount: number;
   isFollowing?: boolean;
   followsYou?: boolean;
+  hideFollowers?: boolean;
+  hideFollowing?: boolean;
 }
 
 export interface PostImageItem {
@@ -24,12 +26,19 @@ export interface PostImageItem {
   alt?: string;
 }
 
+export interface CommentReactionDTO {
+  emoji: string;
+  userIds: string[];
+}
+
 export interface CommentDTO {
   id: string;
   postId: string;
   authorId: string;
+  parentId?: string | null;
   author: Pick<UserProfile, "id" | "username" | "name" | "avatarUrl">;
   content: string;
+  reactions?: CommentReactionDTO[];
   createdAt: string;
   editedAt: string | null;
 }

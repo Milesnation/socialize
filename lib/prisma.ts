@@ -28,7 +28,7 @@ function createPool() {
   return pool;
 }
 
-const PRISMA_SCHEMA_VERSION = 3;
+const PRISMA_SCHEMA_VERSION = 5;
 
 const globalForPrisma = globalThis as unknown as {
   pgPool?: Pool;

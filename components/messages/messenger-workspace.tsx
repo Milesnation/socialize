@@ -1,6 +1,12 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -47,6 +53,31 @@ import { useMessengerStore } from "@/components/providers/messenger-store";
 import { formatPostTimestamp } from "@/lib/format";
 import { uploadFileToNeonStorage } from "@/lib/upload-client";
 import { cn } from "@/lib/utils";
+
+function subscribeDesktopBreakpoint(callback: () => void) {
+  if (typeof window === "undefined") return () => {};
+  const mql = window.matchMedia("(min-width: 768px)");
+  mql.addEventListener("change", callback);
+  return () => mql.removeEventListener("change", callback);
+}
+
+function getDesktopSnapshot() {
+  return typeof window !== "undefined"
+    ? window.matchMedia("(min-width: 768px)").matches
+    : false;
+}
+
+function subscribeDocumentVisibility(callback: () => void) {
+  if (typeof document === "undefined") return () => {};
+  document.addEventListener("visibilitychange", callback);
+  return () => document.removeEventListener("visibilitychange", callback);
+}
+
+function getDocumentVisibleSnapshot() {
+  return typeof document !== "undefined"
+    ? document.visibilityState === "visible"
+    : true;
+}
 
 export function MessengerWorkspace() {
   const { currentUser, users, isAuthenticated, nowMs, openAuthModal } =
@@ -117,6 +148,32 @@ export function MessengerWorkspace() {
   useEffect(() => {
     threadEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [threadMessages.length, activeConversation?.isTyping]);
+
+  const isDesktop = useSyncExternalStore(
+    subscribeDesktopBreakpoint,
+    getDesktopSnapshot,
+    () => false
+  );
+  const isDocumentVisible = useSyncExternalStore(
+    subscribeDocumentVisibility,
+    getDocumentVisibleSnapshot,
+    () => true
+  );
+
+  // Auto-clear unread badge in real time only when the active thread and document are visible
+  useEffect(() => {
+    if (!activeConversation || activeConversation.unreadCount <= 0) return;
+    if (!isDocumentVisible) return;
+    if (isDesktop || mobileShowThread) {
+      markConversationRead(activeConversation.id);
+    }
+  }, [
+    activeConversation,
+    isDesktop,
+    isDocumentVisible,
+    markConversationRead,
+    mobileShowThread,
+  ]);
 
   if (!isAuthenticated || !currentUser) {
     return (
@@ -206,7 +263,7 @@ export function MessengerWorkspace() {
             <div>
               <h1 className="text-lg font-bold text-foreground">Messages</h1>
               <p className="text-[11px] text-muted-foreground">
-                Real-time DMs · Voice Notes · Agora Calls
+                Real-time DMs · Voice Notes · Calls
               </p>
             </div>
             <Button
@@ -454,7 +511,7 @@ export function MessengerWorkspace() {
                     title={
                       isRequest
                         ? "Accept message request to unlock audio calls"
-                        : "Start Agora audio call"
+                        : "Start audio call"
                     }
                     className="size-9 rounded-full bg-muted/65 text-foreground hover:bg-accent hover:text-primary disabled:opacity-40"
                   >
@@ -471,7 +528,7 @@ export function MessengerWorkspace() {
                     title={
                       isRequest
                         ? "Accept message request to unlock video calls"
-                        : "Start Agora video call"
+                        : "Start video call"
                     }
                     className="size-9 rounded-full bg-muted/65 text-foreground hover:bg-accent hover:text-primary disabled:opacity-40"
                   >

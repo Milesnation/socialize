@@ -33,9 +33,13 @@ export function AuthCardForm({
 }: AuthCardFormProps) {
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [step, setStep] = useState<"credentials" | "otp">("credentials");
+  const [otpPurpose, setOtpPurpose] = useState<
+    "email-verification" | "forget-password"
+  >("email-verification");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
   const [otpDigits, setOtpDigits] = useState(["", "", "", "", "", ""]);
   const [pending, setPending] = useState(false);
   const [googlePopupOpen, setGooglePopupOpen] = useState(false);
@@ -104,6 +108,8 @@ export function AuthCardForm({
           }
         }
         toast.success(`Verification code sent to ${cleanEmail}`);
+        setOtpPurpose("forget-password");
+        setOtpDigits(["", "", "", "", "", ""]);
         setStep("otp");
         return;
       }
@@ -133,6 +139,8 @@ export function AuthCardForm({
         }
 
         toast.success(`Enter the 6-digit verification code sent to ${cleanEmail}`);
+        setOtpPurpose("email-verification");
+        setOtpDigits(["", "", "", "", "", ""]);
         setStep("otp");
         return;
       }
@@ -143,10 +151,12 @@ export function AuthCardForm({
       });
       if (res.error) {
         const msg = res.error.message || "Invalid email or password.";
-        if (msg.toLowerCase().includes("verify")) {
+        if (msg.toLowerCase().includes("verif")) {
           toast.info(
-            "Please enter the 6-digit verification code sent to your email."
+            `Enter the 6-digit verification code sent to ${cleanEmail}`
           );
+          setOtpPurpose("email-verification");
+          setOtpDigits(["", "", "", "", "", ""]);
           setStep("otp");
           return;
         }
@@ -176,12 +186,33 @@ export function AuthCardForm({
     }
   };
 
+  const handleOtpPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const digits = e.clipboardData
+      .getData("text")
+      .replace(/\D/g, "")
+      .slice(0, 6);
+    if (!digits) return;
+    e.preventDefault();
+    const next = ["", "", "", "", "", ""];
+    for (let i = 0; i < digits.length; i++) {
+      next[i] = digits[i];
+    }
+    setOtpDigits(next);
+    const focusIdx = Math.min(5, digits.length);
+    document.getElementById(`otp-digit-${focusIdx}`)?.focus();
+  };
+
   const handleOtpSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     const code = otpDigits.join("");
     if (code.length < 6) {
       setErrorMsg("Please enter the complete 6-digit verification code.");
+      return;
+    }
+
+    if (otpPurpose === "forget-password" && newPassword.length < 8) {
+      setErrorMsg("New password must be at least 8 characters.");
       return;
     }
 
@@ -194,38 +225,82 @@ export function AuthCardForm({
             email: string;
             otp: string;
           }) => Promise<{ error?: { message?: string } }>;
-        };
-        signIn: {
-          emailOtp?: (args: {
+          resetPassword: (args: {
             email: string;
             otp: string;
+            password: string;
           }) => Promise<{ error?: { message?: string } }>;
         };
       };
 
-      if (isSignUp && otpApi.emailOtp?.verifyEmail) {
+      if (otpPurpose === "forget-password") {
+        if (!otpApi.emailOtp?.resetPassword) {
+          setErrorMsg("Password reset via code is not enabled.");
+          return;
+        }
+        const res = await otpApi.emailOtp.resetPassword({
+          email: cleanEmail,
+          otp: code,
+          password: newPassword,
+        });
+        if (res?.error) {
+          setErrorMsg(res.error.message || "Invalid or expired reset code.");
+          return;
+        }
+        const signInRes = await authClient.signIn.email({
+          email: cleanEmail,
+          password: newPassword,
+        });
+        if (!signInRes.error) {
+          finishAuthSuccess("Password updated! Welcome back to Socialize.");
+          return;
+        }
+        toast.success("Password updated! Please sign in with your new password.");
+        setMode("sign-in");
+        setPassword("");
+        setNewPassword("");
+        setStep("credentials");
+        return;
+      }
+
+      if (otpApi.emailOtp?.verifyEmail) {
         const res = await otpApi.emailOtp.verifyEmail({
           email: cleanEmail,
           otp: code,
         });
         if (res?.error) {
-          setErrorMsg(res.error.message || "Invalid verification code.");
+          setErrorMsg(res.error.message || "Invalid or expired verification code.");
           return;
         }
-        finishAuthSuccess("Email verified! Welcome to Socialize.");
-        return;
-      }
 
-      if (otpApi.signIn.emailOtp) {
-        const res = await otpApi.signIn.emailOtp({
-          email: cleanEmail,
-          otp: code,
-        });
-        if (res?.error) {
-          setErrorMsg(res.error.message || "Invalid verification code.");
+        // auto_sign_in_after_verification is enabled; fall back to signIn.email if needed
+        const sessionRes = await authClient.getSession();
+        if (sessionRes.data?.user) {
+          finishAuthSuccess("Email verified! Welcome to Socialize.");
           return;
         }
-        finishAuthSuccess("Verified! Welcome back to Socialize.");
+
+        if (password.length >= 8) {
+          const signInRes = await authClient.signIn.email({
+            email: cleanEmail,
+            password,
+          });
+          if (!signInRes.error) {
+            finishAuthSuccess("Email verified! Welcome to Socialize.");
+            return;
+          }
+          setErrorMsg(
+            signInRes.error.message ||
+              "Email verified, but automatic sign-in failed. Please sign in below."
+          );
+          setMode("sign-in");
+          setStep("credentials");
+          return;
+        }
+
+        toast.success("Email verified! Please sign in to continue.");
+        setMode("sign-in");
+        setStep("credentials");
         return;
       }
 
@@ -655,6 +730,7 @@ export function AuthCardForm({
                 maxLength={1}
                 value={digit}
                 onChange={(e) => handleOtpChange(idx, e.target.value)}
+                onPaste={handleOtpPaste}
                 onKeyDown={(e) => {
                   if (e.key === "Backspace" && !digit && idx > 0) {
                     document.getElementById(`otp-digit-${idx - 1}`)?.focus();
@@ -666,6 +742,26 @@ export function AuthCardForm({
             ))}
           </div>
 
+          {otpPurpose === "forget-password" && (
+            <label className="flex flex-col gap-1.5">
+              <span className="text-xs font-semibold text-foreground">
+                New Password
+              </span>
+              <Input
+                name="new-password"
+                autoComplete="new-password"
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Minimum 8 characters"
+                required
+                minLength={8}
+                disabled={pending}
+                className="h-10 rounded-xl bg-muted/40 focus-visible:bg-card"
+              />
+            </label>
+          )}
+
           <Button
             type="submit"
             disabled={pending}
@@ -676,7 +772,9 @@ export function AuthCardForm({
             ) : (
               <KeyRound className="size-4" />
             )}
-            Verify &amp; Continue
+            {otpPurpose === "forget-password"
+              ? "Reset Password"
+              : "Verify & Continue"}
           </Button>
 
           <div className="flex items-center justify-between text-xs">
@@ -695,17 +793,21 @@ export function AuthCardForm({
                     emailOtp?: {
                       sendVerificationOtp: (args: {
                         email: string;
-                        type: "email-verification" | "sign-in";
-                      }) => Promise<unknown>;
+                        type: "email-verification" | "forget-password" | "sign-in";
+                      }) => Promise<{ error?: { message?: string } }>;
                     };
                   }
                 ).emailOtp;
                 if (otpApi) {
-                  await otpApi.sendVerificationOtp({
+                  const res = await otpApi.sendVerificationOtp({
                     email: email.trim().toLowerCase(),
-                    type: isSignUp ? "email-verification" : "sign-in",
+                    type: otpPurpose,
                   });
-                  toast.info(`Resent 6-digit code to ${email}`);
+                  if (res?.error) {
+                    toast.error(res.error.message || "Could not resend code.");
+                  } else {
+                    toast.info(`Resent 6-digit code to ${email}`);
+                  }
                 }
               }}
               className="font-semibold text-primary hover:underline"

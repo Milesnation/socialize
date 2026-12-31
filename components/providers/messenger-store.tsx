@@ -613,7 +613,7 @@ export function MessengerStoreProvider({
         };
 
         if (!res.ok || !data.call || !data.agora) {
-          toast.error(data.error || "Could not start Agora call.");
+          toast.error(data.error || "Could not start call.");
           return;
         }
 

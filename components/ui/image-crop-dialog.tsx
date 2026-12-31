@@ -64,8 +64,8 @@ interface ImageCropDialogProps {
   onConfirm: (croppedFile: File) => void | Promise<void>;
 }
 
-const STAGE_MAX_W = 420;
-const STAGE_MAX_H = 360;
+const STAGE_MAX_W = 320;
+const STAGE_MAX_H = 320;
 
 function computeFrameSize(aspectRatio: number): { width: number; height: number } {
   const safeRatio = Math.max(0.4, Math.min(3.5, aspectRatio));
@@ -106,13 +106,8 @@ function ImageCropEditor({
   queueBadge?: string;
   onConfirm: (croppedFile: File) => void | Promise<void>;
 }) {
-  const objectUrl = useMemo(() => URL.createObjectURL(file), [file]);
-  useEffect(() => {
-    return () => {
-      URL.revokeObjectURL(objectUrl);
-    };
-  }, [objectUrl]);
-
+  const [imageSrc, setImageSrc] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [natSize, setNatSize] = useState<{ w: number; h: number } | null>(null);
   const [presetId, setPresetId] = useState<string>(
     defaultPresetId ?? presets[0]?.id ?? "original"
@@ -124,6 +119,32 @@ function ImageCropEditor({
   const [exporting, setExporting] = useState(false);
 
   const imgRef = useRef<HTMLImageElement | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (cancelled) return;
+      if (typeof reader.result === "string") {
+        setImageSrc(reader.result);
+        setLoadError(null);
+      } else {
+        setLoadError("Could not read this image file.");
+      }
+    };
+    reader.onerror = () => {
+      if (!cancelled) {
+        setLoadError("Could not read this image. Try a JPG, PNG, or WebP file.");
+      }
+    };
+    reader.readAsDataURL(file);
+    return () => {
+      cancelled = true;
+      if (reader.readyState === FileReader.LOADING) {
+        reader.abort();
+      }
+    };
+  }, [file]);
   const dragStartRef = useRef<{
     pointerId: number;
     startX: number;
@@ -262,11 +283,8 @@ function ImageCropEditor({
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
 
-      const isPng = file.type === "image/png";
-      if (!isPng) {
-        ctx.fillStyle = "#000000";
-        ctx.fillRect(0, 0, outW, outH);
-      }
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(0, 0, outW, outH);
 
       const ratio = outW / frame.width;
       ctx.save();
@@ -280,16 +298,24 @@ function ImageCropEditor({
       ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
       ctx.restore();
 
-      const mime = isPng ? "image/png" : "image/jpeg";
-      const quality = isPng ? undefined : 0.9;
-
-      const blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, mime, quality)
+      // Prefer compact WebP (typically 5-10x smaller than PNG) with JPEG fallback
+      let blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, "image/webp", 0.82)
       );
+      let mime = "image/webp";
+      let ext = "webp";
+
+      if (!blob || blob.type !== "image/webp") {
+        blob = await new Promise<Blob | null>((resolve) =>
+          canvas.toBlob(resolve, "image/jpeg", 0.84)
+        );
+        mime = "image/jpeg";
+        ext = "jpg";
+      }
+
       if (!blob) throw new Error("Failed to render cropped image.");
 
       const baseName = file.name.replace(/\.[^.]+$/, "") || "photo";
-      const ext = isPng ? "png" : "jpg";
       const croppedFile = new File([blob], `${baseName}-cropped.${ext}`, {
         type: mime,
         lastModified: Date.now(),
@@ -362,19 +388,26 @@ function ImageCropEditor({
               dragging ? "cursor-grabbing" : "cursor-grab"
             )}
           >
-            {objectUrl && (
+            {imageSrc && !loadError && (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 ref={imgRef}
-                src={objectUrl}
+                src={imageSrc}
                 alt="Crop preview"
                 draggable={false}
                 onLoad={(e) => {
                   const el = e.currentTarget;
-                  setNatSize({
-                    w: el.naturalWidth || 1,
-                    h: el.naturalHeight || 1,
-                  });
+                  if (el.naturalWidth > 0 && el.naturalHeight > 0) {
+                    setNatSize({
+                      w: el.naturalWidth,
+                      h: el.naturalHeight,
+                    });
+                  }
+                }}
+                onError={() => {
+                  setLoadError(
+                    "This image format isn't supported in your browser. Try JPG, PNG, or WebP."
+                  );
                 }}
                 style={
                   renderedW && renderedH
@@ -389,6 +422,18 @@ function ImageCropEditor({
                 }
                 className="pointer-events-none absolute top-1/2 left-1/2 select-none"
               />
+            )}
+
+            {!natSize && !loadError && (
+              <div className="absolute inset-0 flex items-center justify-center">
+                <Loader2 className="size-6 animate-spin text-white/75" />
+              </div>
+            )}
+
+            {loadError && (
+              <div className="absolute inset-0 flex items-center justify-center px-4 text-center">
+                <p className="text-xs font-medium text-rose-300">{loadError}</p>
+              </div>
             )}
 
             {/* Rule-of-thirds overlay grid */}
@@ -406,7 +451,7 @@ function ImageCropEditor({
             </div>
 
             {/* Subtle drag hint pill */}
-            {!dragging && (
+            {natSize && !dragging && (
               <div className="pointer-events-none absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full bg-black/60 px-2.5 py-1 text-[10px] font-medium text-white/90 backdrop-blur-sm">
                 <Move className="size-3" />
                 Drag to adjust
@@ -511,7 +556,7 @@ export function ImageCropDialog({
   presets = POST_ASPECT_PRESETS,
   defaultPresetId,
   circularMask = false,
-  maxOutputPx = 1440,
+  maxOutputPx = 1200,
   queueBadge,
   onConfirm,
 }: ImageCropDialogProps) {

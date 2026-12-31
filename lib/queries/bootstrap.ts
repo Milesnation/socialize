@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "@/lib/prisma";
+import { pgPool, prisma } from "@/lib/prisma";
 import { resolveStoredMediaUrl } from "@/lib/storage";
 import type {
   CommentDTO,
@@ -53,8 +53,15 @@ export async function loadBootstrapData(
   viewerId: string | null
 ): Promise<BootstrapPayload> {
   const now = new Date();
-  const [rawUsers, rawPosts, rawStories, rawComments, viewerFollows, viewerFollowers] =
-    await Promise.all([
+  const [
+    rawUsers,
+    privacyRows,
+    rawPosts,
+    rawStories,
+    rawComments,
+    viewerFollows,
+    viewerFollowers,
+  ] = await Promise.all([
     prisma.user.findMany({
       orderBy: { createdAt: "asc" },
       include: {
@@ -67,6 +74,11 @@ export async function loadBootstrapData(
         },
       },
     }),
+    pgPool.query<{
+      id: string;
+      hideFollowers: boolean;
+      hideFollowing: boolean;
+    }>(`SELECT "id", "hideFollowers", "hideFollowing" FROM "User"`),
     prisma.post.findMany({
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 50,
@@ -110,8 +122,8 @@ export async function loadBootstrapData(
     }),
     prisma.comment.findMany({
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      take: 200,
-      include: { author: true },
+      take: 250,
+      include: { author: true, reactions: true },
     }),
     viewerId
       ? prisma.follow.findMany({
@@ -132,26 +144,40 @@ export async function loadBootstrapData(
     viewerFollows.map((f) => [f.followingId, f.createdAt])
   );
   const followerSet = new Set(viewerFollowers.map((f) => f.followerId));
+  const privacyMap = new Map(
+    privacyRows.rows.map((row) => [
+      row.id,
+      {
+        hideFollowers: Boolean(row.hideFollowers),
+        hideFollowing: Boolean(row.hideFollowing),
+      },
+    ])
+  );
 
   // Resolve presigned Neon Object Storage URLs for user avatars & banners
   const users: UserProfile[] = await Promise.all(
-    rawUsers.map(async (u) => ({
-      id: u.id,
-      username: u.username,
-      name: u.name,
-      email: u.id === viewerId ? u.email : "",
-      bio: u.bio,
-      location: u.location,
-      website: u.website,
-      avatarUrl: await resolveStoredMediaUrl(u.avatarUrl, u.avatarKey),
-      bannerUrl: await resolveStoredMediaUrl(u.bannerUrl, u.bannerKey),
-      createdAt: u.createdAt.toISOString(),
-      followersCount: u._count.followers,
-      followingCount: u._count.following,
-      postsCount: u._count.posts,
-      isFollowing: followingSet.has(u.id),
-      followsYou: followerSet.has(u.id),
-    }))
+    rawUsers.map(async (u) => {
+      const privacy = privacyMap.get(u.id);
+      return {
+        id: u.id,
+        username: u.username,
+        name: u.name,
+        email: u.id === viewerId ? u.email : "",
+        bio: u.bio,
+        location: u.location,
+        website: u.website,
+        avatarUrl: await resolveStoredMediaUrl(u.avatarUrl, u.avatarKey),
+        bannerUrl: await resolveStoredMediaUrl(u.bannerUrl, u.bannerKey),
+        createdAt: u.createdAt.toISOString(),
+        followersCount: u._count.followers,
+        followingCount: u._count.following,
+        postsCount: u._count.posts,
+        isFollowing: followingSet.has(u.id),
+        followsYou: followerSet.has(u.id),
+        hideFollowers: privacy?.hideFollowers ?? Boolean(u.hideFollowers),
+        hideFollowing: privacy?.hideFollowing ?? Boolean(u.hideFollowing),
+      };
+    })
   );
 
   const userAvatarMap = new Map(users.map((u) => [u.id, u.avatarUrl]));
@@ -240,20 +266,33 @@ export async function loadBootstrapData(
     })
   );
 
-  const comments: CommentDTO[] = rawComments.map((c) => ({
-    id: c.id,
-    postId: c.postId,
-    authorId: c.authorId,
-    author: {
-      id: c.author.id,
-      username: c.author.username,
-      name: c.author.name,
-      avatarUrl: userAvatarMap.get(c.author.id) ?? c.author.avatarUrl,
-    },
-    content: c.content,
-    createdAt: c.createdAt.toISOString(),
-    editedAt: c.editedAt ? c.editedAt.toISOString() : null,
-  }));
+  const comments: CommentDTO[] = rawComments.map((c) => {
+    const grouped = new Map<string, string[]>();
+    for (const r of c.reactions) {
+      const list = grouped.get(r.emoji) ?? [];
+      list.push(r.userId);
+      grouped.set(r.emoji, list);
+    }
+    return {
+      id: c.id,
+      postId: c.postId,
+      authorId: c.authorId,
+      parentId: c.parentId,
+      author: {
+        id: c.author.id,
+        username: c.author.username,
+        name: c.author.name,
+        avatarUrl: userAvatarMap.get(c.author.id) ?? c.author.avatarUrl,
+      },
+      content: c.content,
+      reactions: Array.from(grouped.entries()).map(([emoji, userIds]) => ({
+        emoji,
+        userIds,
+      })),
+      createdAt: c.createdAt.toISOString(),
+      editedAt: c.editedAt ? c.editedAt.toISOString() : null,
+    };
+  });
 
   let notifications: NotificationDTO[] = [];
   let conversations: ConversationDTO[] = [];

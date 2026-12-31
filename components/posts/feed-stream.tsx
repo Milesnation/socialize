@@ -179,7 +179,7 @@ export function FeedStream() {
         <div className="flex flex-col gap-4">
           {visiblePosts.map((post, idx) => (
             <React.Fragment key={post.id}>
-              <PostCard post={post} />
+              <PostCard post={post} priority={idx < 2} />
               {(idx + 1) % 5 === 0 && (
                 <MobileSuggestedStrip slotIndex={Math.floor((idx + 1) / 5) - 1} />
               )}

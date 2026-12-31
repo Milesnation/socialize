@@ -9,9 +9,14 @@ import { cn } from "@/lib/utils";
 interface PostImageGridProps {
   images: PostImageItem[];
   className?: string;
+  priority?: boolean;
 }
 
-export function PostImageGrid({ images, className }: PostImageGridProps) {
+export function PostImageGrid({
+  images,
+  className,
+  priority = false,
+}: PostImageGridProps) {
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
 
   const sorted = [...images].sort((a, b) => a.order - b.order).slice(0, 4);
@@ -76,7 +81,9 @@ export function PostImageGrid({ images, className }: PostImageGridProps) {
                 src={img.url}
                 alt={img.alt || `Post photo ${idx + 1}`}
                 className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
-                loading="lazy"
+                loading={priority ? "eager" : "lazy"}
+                decoding="async"
+                fetchPriority={priority && idx === 0 ? "high" : "auto"}
               />
             </button>
           );

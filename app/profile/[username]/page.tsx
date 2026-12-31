@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
@@ -18,22 +18,104 @@ import { UserAvatar } from "@/components/ui/user-avatar";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { PostCard } from "@/components/posts/post-card";
 import { EditProfileDialog } from "@/components/profile/edit-profile-dialog";
+import {
+  ProfileConnectionsDialog,
+  type ConnectionsTab,
+} from "@/components/profile/profile-connections-dialog";
 import { useSocialStore } from "@/components/providers/social-store";
 import { useMessengerStore } from "@/components/providers/messenger-store";
 import { formatCompactNumber, formatJoinedDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import type { UserProfile } from "@/lib/types";
 
 type ProfileTab = "posts" | "likes" | "bookmarks";
 
 function ProfilePageInner() {
   const params = useParams<{ username: string }>();
   const router = useRouter();
-  const { currentUser, posts, getUserByUsername, toggleFollow } = useSocialStore();
+  const {
+    loading,
+    currentUser,
+    posts,
+    getUserByUsername,
+    upsertUser,
+    toggleFollow,
+  } = useSocialStore();
   const { openConversationWithUser } = useMessengerStore();
   const [activeTab, setActiveTab] = useState<ProfileTab>("posts");
   const [editOpen, setEditOpen] = useState(false);
+  const [connectionsModal, setConnectionsModal] = useState<{
+    open: boolean;
+    tab: ConnectionsTab;
+  }>({ open: false, tab: "followers" });
 
-  const profile = getUserByUsername(decodeURIComponent(params.username));
+  const decodedUsername = decodeURIComponent(params.username);
+  const storeProfile = getUserByUsername(decodedUsername);
+  const [fetchedProfileState, setFetchedProfileState] = useState<{
+    username: string;
+    user: UserProfile | null;
+    notFound: boolean;
+  } | null>(null);
+
+  const normalizedKey = decodedUsername.toLowerCase();
+  const needsRemoteLookup = !loading && !storeProfile;
+  const resolvedRemote =
+    fetchedProfileState && fetchedProfileState.username === normalizedKey
+      ? fetchedProfileState
+      : null;
+
+  useEffect(() => {
+    if (!needsRemoteLookup) return;
+    if (resolvedRemote) return;
+    const controller = new AbortController();
+
+    fetch(`/api/profiles/${encodeURIComponent(decodedUsername)}`, {
+      cache: "no-store",
+      credentials: "same-origin",
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          setFetchedProfileState({
+            username: normalizedKey,
+            user: null,
+            notFound: true,
+          });
+          return;
+        }
+        const data = (await res.json().catch(() => ({}))) as {
+          user?: UserProfile;
+        };
+        if (data.user) {
+          upsertUser(data.user);
+          setFetchedProfileState({
+            username: normalizedKey,
+            user: data.user,
+            notFound: false,
+          });
+        } else {
+          setFetchedProfileState({
+            username: normalizedKey,
+            user: null,
+            notFound: true,
+          });
+        }
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setFetchedProfileState({
+          username: normalizedKey,
+          user: null,
+          notFound: true,
+        });
+      });
+
+    return () => controller.abort();
+  }, [decodedUsername, needsRemoteLookup, normalizedKey, resolvedRemote, upsertUser]);
+
+  const profile = storeProfile ?? resolvedRemote?.user ?? undefined;
+  const isResolvingProfile =
+    !profile && (loading || (needsRemoteLookup && !resolvedRemote));
   const isOwnProfile = Boolean(currentUser && profile && currentUser.id === profile.id);
 
   const userPosts = useMemo(() => {
@@ -57,6 +139,10 @@ function ProfilePageInner() {
     () => (isOwnProfile ? posts.filter((p) => p.viewerHasBookmarked) : []),
     [isOwnProfile, posts]
   );
+
+  if (isResolvingProfile) {
+    return <div className="surface-card h-96 animate-pulse" />;
+  }
 
   if (!profile) {
     return (
@@ -219,18 +305,30 @@ function ProfilePageInner() {
 
             {/* Follower / Following / Posts Counts */}
             <div className="mt-4 flex items-center gap-5 border-t border-border/70 pt-3.5 text-sm">
-              <div>
+              <button
+                type="button"
+                onClick={() =>
+                  setConnectionsModal({ open: true, tab: "followers" })
+                }
+                className="cursor-pointer rounded-md text-left transition-colors hover:underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+              >
                 <span className="font-bold text-foreground tabular-nums">
                   {formatCompactNumber(profile.followersCount)}
                 </span>{" "}
                 <span className="text-muted-foreground">Followers</span>
-              </div>
-              <div>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setConnectionsModal({ open: true, tab: "following" })
+                }
+                className="cursor-pointer rounded-md text-left transition-colors hover:underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+              >
                 <span className="font-bold text-foreground tabular-nums">
                   {formatCompactNumber(profile.followingCount)}
                 </span>{" "}
                 <span className="text-muted-foreground">Following</span>
-              </div>
+              </button>
               <div>
                 <span className="font-bold text-foreground tabular-nums">
                   {formatCompactNumber(profile.postsCount)}
@@ -318,6 +416,18 @@ function ProfilePageInner() {
           user={profile}
           open={editOpen}
           onOpenChange={setEditOpen}
+        />
+      )}
+
+      {connectionsModal.open && (
+        <ProfileConnectionsDialog
+          key={`${profile.id}-${connectionsModal.tab}`}
+          profile={profile}
+          open={connectionsModal.open}
+          initialTab={connectionsModal.tab}
+          onOpenChange={(open) =>
+            setConnectionsModal((prev) => ({ ...prev, open }))
+          }
         />
       )}
     </div>

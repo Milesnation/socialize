@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Check, Plus, RefreshCw } from "lucide-react";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { useSocialStore } from "@/components/providers/social-store";
+import type { UserProfile } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 interface MobileSuggestedStripProps {
@@ -14,28 +15,66 @@ interface MobileSuggestedStripProps {
 
 /**
  * Dynamic inline Suggested People shelf inserted into the timeline every 5 posts
- * on viewports where the right sidebar isn't visible. Each slot dynamically
- * rotates through unfollowed creators and supports on-demand shuffling.
+ * on viewports without the right sidebar. Fetches randomized unfollowed users
+ * directly from PostgreSQL on mount and whenever Shuffle is tapped.
  */
 export function MobileSuggestedStrip({
   slotIndex = 0,
 }: MobileSuggestedStripProps) {
   const { currentUser, users, toggleFollow } = useSocialStore();
-  const [localSeed, setLocalSeed] = useState(0);
+  const [fetchedUsers, setFetchedUsers] = useState<UserProfile[]>([]);
+  const [shuffling, setShuffling] = useState(false);
+
+  const loadRandomUsers = useCallback(async () => {
+    setShuffling(true);
+    try {
+      const res = await fetch("/api/users/suggested?limit=6", {
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { users?: UserProfile[] };
+      if (Array.isArray(data.users)) {
+        setFetchedUsers(data.users);
+      }
+    } catch {
+      // ignore transient errors
+    } finally {
+      setShuffling(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/users/suggested?limit=6", {
+      cache: "no-store",
+      credentials: "same-origin",
+    })
+      .then((res) =>
+        res.ok ? (res.json() as Promise<{ users?: UserProfile[] }>) : null
+      )
+      .then((data) => {
+        if (!cancelled && Array.isArray(data?.users)) {
+          setFetchedUsers(data.users);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.id, slotIndex]);
 
   const slotUsers = useMemo(() => {
-    const candidates = users.filter(
-      (u) => u.id !== currentUser?.id && !u.isFollowing
+    const liveFollowById = new Map(
+      users.map((u) => [u.id, Boolean(u.isFollowing)])
     );
-    if (candidates.length === 0) return [];
-    if (candidates.length <= 5) {
-      const start = (slotIndex * 2 + localSeed) % candidates.length;
-      return [...candidates.slice(start), ...candidates.slice(0, start)];
-    }
-    const start = (slotIndex * 3 + localSeed * 2) % candidates.length;
-    const rotated = [...candidates.slice(start), ...candidates.slice(0, start)];
-    return rotated.slice(0, 6);
-  }, [currentUser?.id, localSeed, slotIndex, users]);
+    return fetchedUsers
+      .filter((u) => u.id !== currentUser?.id)
+      .map((u) => ({
+        ...u,
+        isFollowing: liveFollowById.get(u.id) ?? Boolean(u.isFollowing),
+      }));
+  }, [currentUser?.id, fetchedUsers, users]);
 
   if (slotUsers.length === 0) return null;
 
@@ -55,10 +94,11 @@ export function MobileSuggestedStrip({
         </div>
         <button
           type="button"
-          onClick={() => setLocalSeed((s) => s + 1)}
-          className="inline-flex items-center gap-1 rounded-full bg-muted/70 px-2.5 py-1 text-xs font-semibold text-primary transition-colors hover:bg-muted"
+          disabled={shuffling}
+          onClick={() => void loadRandomUsers()}
+          className="inline-flex items-center gap-1 rounded-full bg-muted/70 px-2.5 py-1 text-xs font-semibold text-primary transition-colors hover:bg-muted disabled:opacity-50"
         >
-          <RefreshCw className="size-3" />
+          <RefreshCw className={cn("size-3", shuffling && "animate-spin")} />
           Shuffle
         </button>
       </div>

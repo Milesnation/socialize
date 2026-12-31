@@ -12,10 +12,22 @@ export const ALLOWED_UPLOAD_FOLDERS = new Set([
 const SAFE_OBJECT_KEY_RE =
   /^(posts|avatars|banners|messages|stories|voice)\/([a-zA-Z0-9_-]{1,64})\/([a-f0-9-]{8,64})\.(jpg|jpeg|png|webp|gif|webm|m4a|ogg|mp3|wav)$/i;
 
+const PUBLIC_MEDIA_KEY_RE =
+  /^(posts|avatars|banners|stories)\/([a-zA-Z0-9_-]{1,64})\/([a-f0-9-]{8,64})\.(jpg|jpeg|png|webp|gif)$/i;
+
 const SEED_OBJECT_KEY_RE = /^seed_[a-zA-Z0-9_-]{1,80}$/;
 
 export function isValidUploadFolder(folder: string): boolean {
   return ALLOWED_UPLOAD_FOLDERS.has(folder);
+}
+
+/**
+ * Public image keys served through the immutable Edge-cached `/api/media/*` route.
+ * Explicitly excludes private `messages/` and `voice/` folders.
+ */
+export function isPublicMediaKey(key: string): boolean {
+  if (!key || key.includes("..") || key.includes("\\")) return false;
+  return PUBLIC_MEDIA_KEY_RE.test(key);
 }
 
 /**
@@ -41,11 +53,17 @@ export function isOwnedStorageKey(
 }
 
 /**
- * Allows only https://, http://, or local /images/ paths — blocks javascript:, data:, vbscript:, //.
+ * Allows only https://, http://, local /images/, or public /api/media/ paths.
+ * Blocks javascript:, data:, vbscript:, //, and path traversal.
  */
 export function isSafeMediaUrl(url: string | null | undefined): boolean {
   if (!url) return true;
-  if (url.startsWith("/images/") && !url.includes("..")) return true;
+  if (
+    (url.startsWith("/images/") || url.startsWith("/api/media/")) &&
+    !url.includes("..")
+  ) {
+    return true;
+  }
   try {
     const parsed = new URL(url);
     return parsed.protocol === "https:" || parsed.protocol === "http:";

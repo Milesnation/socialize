@@ -1,15 +1,16 @@
 import "server-only";
 import { Files } from "files-sdk";
 import { neon } from "files-sdk/neon";
+import { isPublicMediaKey } from "@/lib/security";
 
 export const UPLOADS_BUCKET = "uploads";
 
 let cachedFiles: Files | null = null;
 
-// Cache presigned GET URLs in memory so browsers get stable URLs they can HTTP-cache
-// and `/api/bootstrap` avoids re-signing the same object keys on every request.
+// Cache presigned GET URLs for private objects (DMs & voice notes) so
+// browsers get stable URLs within a warm lambda.
 const PRESIGN_TTL_SECONDS = 7200; // 2 hours
-const PRESIGN_CACHE_REUSE_MS = 90 * 60 * 1000; // reuse for 90 min (30 min safety margin)
+const PRESIGN_CACHE_REUSE_MS = 90 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 1000;
 
 const presignedUrlCache = new Map<string, { url: string; freshUntil: number }>();
@@ -29,13 +30,25 @@ export async function uploadObject(
   contentType: string
 ): Promise<{ key: string; url: string }> {
   const files = getFilesClient();
+  const isPublic = isPublicMediaKey(key);
+
   await files.upload(key, body, { contentType });
+
+  if (isPublic) {
+    return { key, url: `/api/media/${key}` };
+  }
+
   const url = await files.url(key, { expiresIn: PRESIGN_TTL_SECONDS });
   presignedUrlCache.set(key, {
     url,
     freshUntil: Date.now() + PRESIGN_CACHE_REUSE_MS,
   });
   return { key, url };
+}
+
+export async function downloadObject(key: string) {
+  const files = getFilesClient();
+  return files.download(key, { as: "stream" });
 }
 
 export async function getPresignedReadUrl(
@@ -57,7 +70,12 @@ export async function getPresignedReadUrl(
   }
   presignedUrlCache.set(key, {
     url,
-    freshUntil: now + Math.min(PRESIGN_CACHE_REUSE_MS, Math.max(60_000, (expiresIn - 300) * 1000)),
+    freshUntil:
+      now +
+      Math.min(
+        PRESIGN_CACHE_REUSE_MS,
+        Math.max(60_000, (expiresIn - 300) * 1000)
+      ),
   });
 
   return url;
@@ -80,8 +98,9 @@ export async function objectExists(key: string): Promise<boolean> {
 }
 
 /**
- * Resolves either a static public path (/images/...), external URL,
- * or a Neon Object Storage objectKey (via cached presigned GET URL).
+ * Resolves either a static public path (/images/...), an immutable CDN-cached
+ * `/api/media/<key>` URL for public uploads (posts/avatars/banners/stories),
+ * or a presigned GET URL for private uploads (DMs & voice notes).
  */
 export async function resolveStoredMediaUrl(
   url: string | null | undefined,
@@ -92,6 +111,9 @@ export async function resolveStoredMediaUrl(
     !objectKey.startsWith("seed_") &&
     !objectKey.startsWith("mock_")
   ) {
+    if (isPublicMediaKey(objectKey)) {
+      return `/api/media/${objectKey}`;
+    }
     try {
       return await getPresignedReadUrl(objectKey, PRESIGN_TTL_SECONDS);
     } catch {

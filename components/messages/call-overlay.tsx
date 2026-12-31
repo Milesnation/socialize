@@ -8,7 +8,6 @@ import {
   Minimize2,
   Phone,
   PhoneOff,
-  ShieldCheck,
   Video,
   VideoOff,
   Volume2,
@@ -52,7 +51,7 @@ export function CallOverlay() {
     remoteJoined: false,
     remoteHasVideo: false,
     localHasVideo: false,
-    connectionLabel: "Connecting to Agora…",
+    connectionLabel: "Connecting…",
   });
 
   const handleAgoraStateChange = useCallback(
@@ -238,15 +237,21 @@ export function CallOverlay() {
     );
   }
 
-  // 3. Full Active / Outgoing Agora Audio or Video Call Stage
+  // 3. Full Active / Outgoing Audio or Video Call Stage
   const isVideoMode = activeCall.type === "VIDEO";
+  const peerDeparted =
+    hasLiveAgora &&
+    !agoraState.remoteJoined &&
+    agoraState.connectionLabel === "Peer left";
+  const connectionInterrupted =
+    hasLiveAgora && agoraState.connectionLabel === "Connection interrupted";
 
   return (
     <>
       {engineNode}
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-3 backdrop-blur-md sm:p-6">
         <div className="relative flex h-[min(86dvh,680px)] w-full max-w-[820px] flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#050608] text-white shadow-2xl">
-          {/* Remote HD Video Canvas (when peer publishes video via Agora RTC) */}
+          {/* Remote HD Video Canvas (when peer publishes video) */}
           {isVideoMode && (
             <div
               ref={setRemoteContainer}
@@ -266,21 +271,12 @@ export function CallOverlay() {
           )}
 
           {/* Top Bar */}
-          <div className="relative z-10 flex items-center justify-between px-5 py-4">
-            <div className="flex items-center gap-2 rounded-full bg-black/55 px-3 py-1.5 text-xs font-medium text-white/90 backdrop-blur-md border border-white/10">
-              <ShieldCheck className="size-3.5 text-emerald-400" />
-              <span>
-                {hasLiveAgora
-                  ? agoraState.connectionLabel
-                  : `Agora RTC · ${isVideoMode ? "HD Video" : "Crystal Audio"}`}
-              </span>
-            </div>
-
+          <div className="relative z-10 flex items-center justify-end px-5 py-4">
             <button
               type="button"
               onClick={() => setCallMinimized(true)}
               aria-label="Minimize call"
-              className="inline-flex size-9 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md border border-white/10 transition-colors hover:bg-white/20"
+              className="inline-flex size-9 items-center justify-center rounded-full border border-white/10 bg-black/55 text-white backdrop-blur-md transition-colors hover:bg-white/20"
             >
               <Minimize2 className="size-4" />
             </button>
@@ -316,22 +312,32 @@ export function CallOverlay() {
 
             <p
               className={cn(
-                "inline-flex items-center gap-2 rounded-full bg-black/55 px-4 py-1.5 font-mono text-xs font-semibold tabular-nums text-sky-200 backdrop-blur-md border border-white/10",
+                "inline-flex items-center gap-2 rounded-full border border-white/10 bg-black/55 px-4 py-1.5 font-mono text-xs font-semibold tabular-nums text-sky-200 backdrop-blur-md",
                 agoraState.remoteHasVideo ? "mt-auto mb-3" : "mt-3"
               )}
             >
               <span
                 className={cn(
                   "size-2 rounded-full",
-                  activeCall.phase === "active" || agoraState.remoteJoined
+                  connectionInterrupted
+                    ? "bg-rose-400"
+                    : peerDeparted
+                    ? "animate-pulse bg-amber-400"
+                    : activeCall.phase === "active" || agoraState.remoteJoined
                     ? "bg-emerald-400"
                     : "animate-pulse bg-amber-400"
                 )}
               />
               {activeCall.phase === "active"
-                ? formatTimer(elapsedSec)
+                ? peerDeparted
+                  ? `${formatTimer(elapsedSec)} · Peer left`
+                  : connectionInterrupted
+                  ? `${formatTimer(elapsedSec)} · Connection interrupted`
+                  : formatTimer(elapsedSec)
+                : connectionInterrupted
+                ? "Connection interrupted"
                 : activeCall.phase === "connecting"
-                ? "Joining Agora channel…"
+                ? "Connecting…"
                 : "Ringing…"}
             </p>
 

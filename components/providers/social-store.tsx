@@ -136,23 +136,33 @@ interface SocialStoreValue {
   toggleLike: (postId: string) => Promise<void>;
   toggleRepost: (postId: string) => Promise<void>;
   toggleBookmark: (postId: string) => Promise<void>;
-  toggleFollow: (targetUserId: string) => Promise<void>;
-  addComment: (postId: string, content: string) => Promise<CommentDTO | null>;
+  toggleFollow: (targetUserId: string) => Promise<boolean>;
+  addComment: (
+    postId: string,
+    content: string,
+    parentId?: string | null
+  ) => Promise<CommentDTO | null>;
   updateComment: (
     commentId: string,
     content: string
   ) => Promise<{ ok: boolean; error?: string }>;
   deleteComment: (commentId: string) => Promise<void>;
+  toggleCommentReaction: (commentId: string, emoji: string) => Promise<void>;
   updateProfile: (
     input: UpdateProfileInput
   ) => Promise<{ ok: boolean; error?: string; username?: string }>;
+  updatePrivacySettings: (input: {
+    hideFollowers?: boolean;
+    hideFollowing?: boolean;
+  }) => Promise<{ ok: boolean; error?: string }>;
   updateAccountEmail: (
     email: string
   ) => Promise<{ ok: boolean; error?: string }>;
   markNotificationRead: (notificationId: string) => Promise<void>;
-  markAllNotificationsRead: () => Promise<void>;
+  markAllNotificationsRead: (options?: { silent?: boolean }) => Promise<void>;
   revokeDevice: (deviceId: string) => Promise<void>;
   deleteAccount: () => Promise<void>;
+  upsertUser: (user: UserProfile) => void;
   getUserByUsername: (username: string) => UserProfile | undefined;
   getCommentsForPost: (postId: string) => CommentDTO[];
 }
@@ -176,7 +186,7 @@ export function SocialStoreProvider({
   const [conversations, setConversations] = useState<ConversationDTO[]>([]);
   const [messages, setMessages] = useState<MessageDTO[]>([]);
   const [devices, setDevices] = useState<ActiveSessionDevice[]>([]);
-  const [suggestSeed, setSuggestSeed] = useState(0);
+  const [randomSuggested, setRandomSuggested] = useState<UserProfile[]>([]);
   const [realtimeUrl, setRealtimeUrl] = useState<string | null>(() =>
     parseValidRealtimeUrl(process.env.NEXT_PUBLIC_NEON_REALTIME_URL)
   );
@@ -191,6 +201,7 @@ export function SocialStoreProvider({
   const fetchingRef = useRef(false);
   const pendingRefreshRef = useRef(false);
   const lastFetchedAtRef = useRef(0);
+  const commentReactionSeqRef = useRef(new Map<string, number>());
 
   const applyBootstrap = useCallback(
     (data: BootstrapResponse, options?: { persist?: boolean }) => {
@@ -424,21 +435,57 @@ export function SocialStoreProvider({
     [currentUser, notifications]
   );
 
+  const fetchSuggestedUsers = useCallback(async (limit = 6) => {
+    try {
+      const res = await fetch(`/api/users/suggested?limit=${limit}`, {
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { users?: UserProfile[] };
+      if (Array.isArray(data.users)) {
+        setRandomSuggested(data.users);
+      }
+    } catch {
+      // ignore transient network errors
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/users/suggested?limit=6", {
+      cache: "no-store",
+      credentials: "same-origin",
+    })
+      .then((res) =>
+        res.ok ? (res.json() as Promise<{ users?: UserProfile[] }>) : null
+      )
+      .then((data) => {
+        if (!cancelled && Array.isArray(data?.users)) {
+          setRandomSuggested(data.users);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUserId]);
+
   const suggestedUsers = useMemo(() => {
-    const candidates = users.filter(
-      (u) => u.id !== currentUserId && !u.isFollowing
-    );
-    if (candidates.length <= 4) return candidates;
-    const rotated = [
-      ...candidates.slice(suggestSeed % candidates.length),
-      ...candidates.slice(0, suggestSeed % candidates.length),
-    ];
-    return rotated.slice(0, 4);
-  }, [users, currentUserId, suggestSeed]);
+    const followedMap = new Map(users.map((u) => [u.id, Boolean(u.isFollowing)]));
+    if (randomSuggested.length > 0) {
+      return randomSuggested
+        .filter((u) => u.id !== currentUserId && !followedMap.get(u.id))
+        .slice(0, 4);
+    }
+    return users
+      .filter((u) => u.id !== currentUserId && !u.isFollowing)
+      .slice(0, 4);
+  }, [currentUserId, randomSuggested, users]);
 
   const shuffleSuggestedUsers = useCallback(() => {
-    setSuggestSeed((s) => s + 1);
-  }, []);
+    void fetchSuggestedUsers(6);
+  }, [fetchSuggestedUsers]);
 
   const signOut = useCallback(async () => {
     try {
@@ -727,65 +774,81 @@ export function SocialStoreProvider({
   );
 
   const toggleFollow = useCallback(
-    async (targetUserId: string) => {
+    async (targetUserId: string): Promise<boolean> => {
       if (!currentUser) {
         requireAuth("follow people");
-        return;
+        return false;
       }
-      if (targetUserId === currentUser.id) return;
+      if (targetUserId === currentUser.id) return false;
 
       const target = users.find((u) => u.id === targetUserId);
-      if (!target) return;
-      const nextFollowing = !target.isFollowing;
+      const nextFollowing = target ? !target.isFollowing : true;
 
-      setUsers((prev) =>
-        prev.map((u) => {
-          if (u.id === targetUserId) {
-            return {
-              ...u,
-              isFollowing: nextFollowing,
-              followersCount: Math.max(
-                0,
-                u.followersCount + (nextFollowing ? 1 : -1)
-              ),
-            };
-          }
-          if (u.id === currentUser.id) {
-            return {
-              ...u,
-              followingCount: Math.max(
-                0,
-                u.followingCount + (nextFollowing ? 1 : -1)
-              ),
-            };
-          }
-          return u;
-        })
-      );
+      if (target) {
+        setUsers((prev) =>
+          prev.map((u) => {
+            if (u.id === targetUserId) {
+              return {
+                ...u,
+                isFollowing: nextFollowing,
+                followersCount: Math.max(
+                  0,
+                  u.followersCount + (nextFollowing ? 1 : -1)
+                ),
+              };
+            }
+            if (u.id === currentUser.id) {
+              return {
+                ...u,
+                followingCount: Math.max(
+                  0,
+                  u.followingCount + (nextFollowing ? 1 : -1)
+                ),
+              };
+            }
+            return u;
+          })
+        );
+      }
 
-      const res = await fetch("/api/follows", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ targetUserId }),
-      });
-      if (!res.ok) {
+      try {
+        const res = await fetch("/api/follows", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ targetUserId }),
+        });
+        if (!res.ok) {
+          void refreshBootstrap();
+          toast.error("Could not update follow status.");
+          return false;
+        }
+        if (!target) {
+          void refreshBootstrap();
+        } else {
+          toast.success(
+            nextFollowing
+              ? target.followsYou
+                ? `Followed @${target.username} back`
+                : `Following @${target.username}`
+              : `Unfollowed @${target.username}`
+          );
+        }
+        return true;
+      } catch {
         void refreshBootstrap();
         toast.error("Could not update follow status.");
-      } else {
-        toast.success(
-          nextFollowing
-            ? target.followsYou
-              ? `Followed @${target.username} back`
-              : `Following @${target.username}`
-            : `Unfollowed @${target.username}`
-        );
+        return false;
       }
     },
     [currentUser, refreshBootstrap, requireAuth, users]
   );
 
   const addComment = useCallback(
-    async (postId: string, content: string): Promise<CommentDTO | null> => {
+    async (
+      postId: string,
+      content: string,
+      parentId?: string | null
+    ): Promise<CommentDTO | null> => {
       if (!currentUser) {
         requireAuth("comment on posts");
         return null;
@@ -793,7 +856,7 @@ export function SocialStoreProvider({
       const res = await fetch(`/api/posts/${postId}/comments`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content }),
+        body: JSON.stringify({ content, parentId: parentId ?? null }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         comment?: CommentDTO;
@@ -804,13 +867,15 @@ export function SocialStoreProvider({
         return null;
       }
       const created = data.comment;
-      setComments((prev) => [...prev, created]);
+      setComments((prev) =>
+        prev.some((c) => c.id === created.id) ? prev : [...prev, created]
+      );
       setPosts((prev) =>
         prev.map((p) =>
           p.id === postId ? { ...p, commentsCount: p.commentsCount + 1 } : p
         )
       );
-      toast.success("Comment posted!");
+      toast.success(parentId ? "Reply posted!" : "Comment posted!");
       return created;
     },
     [currentUser, requireAuth]
@@ -864,19 +929,140 @@ export function SocialStoreProvider({
         toast.error("Failed to delete comment.");
         return;
       }
-      setComments((prev) => prev.filter((c) => c.id !== commentId));
-      if (target) {
+      const data = (await res.json().catch(() => ({}))) as {
+        postId?: string;
+        deletedCount?: number;
+        commentsCount?: number;
+      };
+      setComments((prev) =>
+        prev.filter((c) => c.id !== commentId && c.parentId !== commentId)
+      );
+      const targetPostId = data.postId ?? target?.postId;
+      if (targetPostId && typeof data.commentsCount === "number") {
         setPosts((prev) =>
           prev.map((p) =>
-            p.id === target.postId
-              ? { ...p, commentsCount: Math.max(0, p.commentsCount - 1) }
+            p.id === targetPostId
+              ? { ...p, commentsCount: Math.max(0, data.commentsCount!) }
               : p
           )
         );
+      } else if (targetPostId && typeof data.deletedCount === "number") {
+        setPosts((prev) =>
+          prev.map((p) =>
+            p.id === targetPostId
+              ? {
+                  ...p,
+                  commentsCount: Math.max(
+                    0,
+                    p.commentsCount - data.deletedCount!
+                  ),
+                }
+              : p
+          )
+        );
+      } else {
+        void refreshBootstrap();
       }
       toast.success("Comment deleted.");
     },
-    [comments, currentUser]
+    [comments, currentUser, refreshBootstrap]
+  );
+
+  const toggleCommentReaction = useCallback(
+    async (commentId: string, emoji: string) => {
+      if (!requireAuth("react to comments") || !currentUser) return;
+
+      const userId = currentUser.id;
+      const opKey = `${commentId}:${emoji}`;
+      const seq = (commentReactionSeqRef.current.get(opKey) ?? 0) + 1;
+      commentReactionSeqRef.current.set(opKey, seq);
+
+      const applyReactionMembership = (active: boolean) => {
+        setComments((prev) =>
+          prev.map((c) => {
+            if (c.id !== commentId) return c;
+            const currentReactions = c.reactions ?? [];
+            const existing = currentReactions.find((r) => r.emoji === emoji);
+            if (!existing) {
+              if (!active) return c;
+              return {
+                ...c,
+                reactions: [...currentReactions, { emoji, userIds: [userId] }],
+              };
+            }
+            const hasReacted = existing.userIds.includes(userId);
+            if (hasReacted === active) return c;
+            const nextUserIds = active
+              ? [...existing.userIds, userId]
+              : existing.userIds.filter((id) => id !== userId);
+            return {
+              ...c,
+              reactions: nextUserIds.length
+                ? currentReactions.map((r) =>
+                    r.emoji === emoji ? { ...r, userIds: nextUserIds } : r
+                  )
+                : currentReactions.filter((r) => r.emoji !== emoji),
+            };
+          })
+        );
+      };
+
+      setComments((prev) =>
+        prev.map((c) => {
+          if (c.id !== commentId) return c;
+          const currentReactions = c.reactions ?? [];
+          const existing = currentReactions.find((r) => r.emoji === emoji);
+          if (!existing) {
+            return {
+              ...c,
+              reactions: [...currentReactions, { emoji, userIds: [userId] }],
+            };
+          }
+          const hasReacted = existing.userIds.includes(userId);
+          const nextUserIds = hasReacted
+            ? existing.userIds.filter((id) => id !== userId)
+            : [...existing.userIds, userId];
+          return {
+            ...c,
+            reactions: nextUserIds.length
+              ? currentReactions.map((r) =>
+                  r.emoji === emoji ? { ...r, userIds: nextUserIds } : r
+                )
+              : currentReactions.filter((r) => r.emoji !== emoji),
+          };
+        })
+      );
+
+      try {
+        const res = await fetch(`/api/comments/${commentId}/react`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ emoji }),
+        });
+        if (!res.ok) {
+          if (commentReactionSeqRef.current.get(opKey) === seq) {
+            void refreshBootstrap();
+            toast.error("Could not update reaction.");
+          }
+          return;
+        }
+        const data = (await res.json().catch(() => ({}))) as {
+          active?: boolean;
+        };
+        if (commentReactionSeqRef.current.get(opKey) !== seq) {
+          return;
+        }
+        if (typeof data.active === "boolean") {
+          applyReactionMembership(data.active);
+        }
+      } catch {
+        if (commentReactionSeqRef.current.get(opKey) === seq) {
+          void refreshBootstrap();
+          toast.error("Could not update reaction.");
+        }
+      }
+    },
+    [currentUser, refreshBootstrap, requireAuth]
   );
 
   const updateProfile = useCallback(
@@ -923,6 +1109,75 @@ export function SocialStoreProvider({
     [currentUser, refreshBootstrap]
   );
 
+  const updatePrivacySettings = useCallback(
+    async (input: {
+      hideFollowers?: boolean;
+      hideFollowing?: boolean;
+    }): Promise<{ ok: boolean; error?: string }> => {
+      if (!currentUser) return { ok: false, error: "Sign in required." };
+
+      const prevHideFollowers = Boolean(currentUser.hideFollowers);
+      const prevHideFollowing = Boolean(currentUser.hideFollowing);
+      const nextHideFollowers = input.hideFollowers ?? prevHideFollowers;
+      const nextHideFollowing = input.hideFollowing ?? prevHideFollowing;
+
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.id === currentUser.id
+            ? {
+                ...u,
+                hideFollowers: nextHideFollowers,
+                hideFollowing: nextHideFollowing,
+              }
+            : u
+        )
+      );
+
+      const res = await fetch("/api/profile/privacy", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        hideFollowers?: boolean;
+        hideFollowing?: boolean;
+        error?: string;
+      };
+
+      if (!res.ok) {
+        setUsers((prev) =>
+          prev.map((u) =>
+            u.id === currentUser.id
+              ? {
+                  ...u,
+                  hideFollowers: prevHideFollowers,
+                  hideFollowing: prevHideFollowing,
+                }
+              : u
+          )
+        );
+        const msg = data.error || "Could not update privacy settings.";
+        toast.error(msg);
+        return { ok: false, error: msg };
+      }
+
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.id === currentUser.id
+            ? {
+                ...u,
+                hideFollowers: data.hideFollowers ?? nextHideFollowers,
+                hideFollowing: data.hideFollowing ?? nextHideFollowing,
+              }
+            : u
+        )
+      );
+      toast.success("Privacy settings updated.");
+      return { ok: true };
+    },
+    [currentUser]
+  );
+
   const updateAccountEmail = useCallback(
     async (email: string): Promise<{ ok: boolean; error?: string }> => {
       if (!currentUser) return { ok: false, error: "Sign in required." };
@@ -966,15 +1221,20 @@ export function SocialStoreProvider({
     }).catch(() => undefined);
   }, []);
 
-  const markAllNotificationsRead = useCallback(async () => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-    await fetch("/api/notifications", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ all: true }),
-    }).catch(() => undefined);
-    toast.success("All notifications marked as read.");
-  }, []);
+  const markAllNotificationsRead = useCallback(
+    async (options?: { silent?: boolean }) => {
+      setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+      await fetch("/api/notifications", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ all: true }),
+      }).catch(() => undefined);
+      if (!options?.silent) {
+        toast.success("All notifications marked as read.");
+      }
+    },
+    []
+  );
 
   const revokeDevice = useCallback(async (deviceToken: string) => {
     const revokeFn = (
@@ -1007,6 +1267,16 @@ export function SocialStoreProvider({
     toast.success("Account deleted.");
     window.location.href = "/";
   }, [currentUser]);
+
+  const upsertUser = useCallback((user: UserProfile) => {
+    setUsers((prev) => {
+      const idx = prev.findIndex((u) => u.id === user.id);
+      if (idx === -1) return [...prev, user];
+      const next = [...prev];
+      next[idx] = { ...next[idx], ...user };
+      return next;
+    });
+  }, []);
 
   const getUserByUsername = useCallback(
     (username: string) =>
@@ -1070,12 +1340,15 @@ export function SocialStoreProvider({
     addComment,
     updateComment,
     deleteComment,
+    toggleCommentReaction,
     updateProfile,
+    updatePrivacySettings,
     updateAccountEmail,
     markNotificationRead,
     markAllNotificationsRead,
     revokeDevice,
     deleteAccount,
+    upsertUser,
     getUserByUsername,
     getCommentsForPost,
   };

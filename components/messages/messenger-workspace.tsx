@@ -49,7 +49,8 @@ import { uploadFileToNeonStorage } from "@/lib/upload-client";
 import { cn } from "@/lib/utils";
 
 export function MessengerWorkspace() {
-  const { currentUser, users, isAuthenticated, nowMs } = useSocialStore();
+  const { currentUser, users, isAuthenticated, nowMs, openAuthModal } =
+    useSocialStore();
   const {
     conversations,
     activeConversationId,
@@ -129,15 +130,16 @@ export function MessengerWorkspace() {
         <p className="mt-1 max-w-sm text-sm text-muted-foreground">
           Send instant DMs, drop voice notes with reactions, and start HD audio &amp; video calls.
         </p>
-        <Link
-          href="/auth/sign-in"
+        <button
+          type="button"
+          onClick={() => openAuthModal("sign-in", "open Messages")}
           className={cn(
             buttonVariants({ variant: "default" }),
             "mt-5 rounded-full px-6 font-semibold"
           )}
         >
           Sign In
-        </Link>
+        </button>
       </div>
     );
   }
@@ -190,7 +192,7 @@ export function MessengerWorkspace() {
 
   return (
     <>
-      <div className="surface-card flex h-[calc(100dvh-9.5rem)] min-h-[540px] overflow-hidden md:h-[calc(100dvh-6.25rem)]">
+      <div className="surface-card flex h-[calc(100dvh-8.25rem)] min-h-[500px] overflow-hidden md:h-[calc(100dvh-6.25rem)]">
         {/* LEFT PANE: Conversations List */}
         <section
           aria-label="Conversations"

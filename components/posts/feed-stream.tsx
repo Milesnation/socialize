@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import Link from "next/link";
 import { Globe, RefreshCw, Users } from "lucide-react";
 import { PostComposer } from "@/components/posts/post-composer";
 import { PostCard } from "@/components/posts/post-card";
@@ -22,6 +21,7 @@ export function FeedStream() {
     loading,
     bootstrapError,
     refreshBootstrap,
+    openAuthModal,
   } = useSocialStore();
   const [activeTab, setActiveTab] = useState<FeedTab>("global");
 
@@ -44,11 +44,8 @@ export function FeedStream() {
 
   return (
     <div className="flex flex-col gap-4">
-      {/* 24-hour Instagram-style Stories bar */}
+      {/* 24-hour Stories portrait card strip */}
       <StoriesTray />
-
-      {/* Mobile-only Suggested People strip inspired by mobile reference */}
-      <MobileSuggestedStrip />
 
       {/* Desktop/Tablet inline Post Composer OR subtle Guest banner */}
       {isAuthenticated ? (
@@ -66,24 +63,26 @@ export function FeedStream() {
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <Link
-              href="/auth/sign-in"
+            <button
+              type="button"
+              onClick={() => openAuthModal("sign-in")}
               className={cn(
                 buttonVariants({ variant: "default", size: "sm" }),
                 "rounded-full px-4 font-semibold"
               )}
             >
               Sign in
-            </Link>
-            <Link
-              href="/auth/sign-up"
+            </button>
+            <button
+              type="button"
+              onClick={() => openAuthModal("sign-up")}
               className={cn(
                 buttonVariants({ variant: "outline", size: "sm" }),
                 "rounded-full px-4 font-medium"
               )}
             >
               Create Account
-            </Link>
+            </button>
           </div>
         </div>
       )}
@@ -178,8 +177,13 @@ export function FeedStream() {
         </div>
       ) : visiblePosts.length > 0 ? (
         <div className="flex flex-col gap-4">
-          {visiblePosts.map((post) => (
-            <PostCard key={post.id} post={post} />
+          {visiblePosts.map((post, idx) => (
+            <React.Fragment key={post.id}>
+              <PostCard post={post} />
+              {(idx + 1) % 5 === 0 && (
+                <MobileSuggestedStrip slotIndex={Math.floor((idx + 1) / 5) - 1} />
+              )}
+            </React.Fragment>
           ))}
         </div>
       ) : (

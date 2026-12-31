@@ -31,8 +31,13 @@ import { cn } from "@/lib/utils";
 
 export function DesktopHeader() {
   const router = useRouter();
-  const { currentUser, isAuthenticated, unreadNotificationsCount, signOut } =
-    useSocialStore();
+  const {
+    currentUser,
+    isAuthenticated,
+    unreadNotificationsCount,
+    openAuthModal,
+    signOut,
+  } = useSocialStore();
   const { totalUnreadMessages } = useMessengerStore();
   const [query, setQuery] = useState("");
 
@@ -176,8 +181,9 @@ export function DesktopHeader() {
             </DropdownMenu>
           ) : (
             <div className="ml-1 flex items-center gap-2">
-              <Link
-                href="/auth/sign-in"
+              <button
+                type="button"
+                onClick={() => openAuthModal("sign-in")}
                 className={cn(
                   buttonVariants({ variant: "ghost", size: "sm" }),
                   "rounded-full px-4 font-medium"
@@ -185,16 +191,17 @@ export function DesktopHeader() {
               >
                 <LogIn className="size-4" />
                 Sign in
-              </Link>
-              <Link
-                href="/auth/sign-up"
+              </button>
+              <button
+                type="button"
+                onClick={() => openAuthModal("sign-up")}
                 className={cn(
                   buttonVariants({ variant: "default", size: "sm" }),
                   "rounded-full px-4 font-semibold shadow-sm shadow-primary/20"
                 )}
               >
                 Get Started
-              </Link>
+              </button>
             </div>
           )}
         </div>

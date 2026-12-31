@@ -170,7 +170,7 @@ export function CallOverlay() {
     return (
       <>
         {engineNode}
-        <div className="fixed right-4 bottom-24 z-50 md:bottom-6">
+        <div className="fixed right-4 bottom-5 z-50 md:bottom-6">
           <div className="flex items-center gap-3 rounded-full border border-white/15 bg-black/95 py-2 pl-2 pr-2.5 text-white shadow-2xl backdrop-blur-xl">
             <button
               type="button"

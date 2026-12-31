@@ -28,6 +28,7 @@ export function LeftSidebar() {
     isAuthenticated,
     unreadNotificationsCount,
     setComposerOpen,
+    openAuthModal,
     requireAuth,
   } = useSocialStore();
   const { totalUnreadMessages } = useMessengerStore();
@@ -137,24 +138,26 @@ export function LeftSidebar() {
             Share photos & thoughts, follow creators, bookmark favorites, and join the conversation.
           </p>
           <div className="mt-4 flex flex-col gap-2">
-            <Link
-              href="/auth/sign-up"
+            <button
+              type="button"
+              onClick={() => openAuthModal("sign-up")}
               className={cn(
                 buttonVariants({ variant: "default" }),
                 "h-9 w-full rounded-xl font-semibold shadow-sm shadow-primary/20"
               )}
             >
               Create Account
-            </Link>
-            <Link
-              href="/auth/sign-in"
+            </button>
+            <button
+              type="button"
+              onClick={() => openAuthModal("sign-in")}
               className={cn(
                 buttonVariants({ variant: "outline" }),
                 "h-9 w-full rounded-xl font-medium"
               )}
             >
               Sign In
-            </Link>
+            </button>
           </div>
         </div>
       )}

@@ -120,7 +120,9 @@ interface SocialStoreValue {
   setComposerOpen: (open: boolean) => void;
   authPromptOpen: boolean;
   setAuthPromptOpen: (open: boolean) => void;
+  authPromptMode: "sign-in" | "sign-up";
   authPromptReason: string;
+  openAuthModal: (mode?: "sign-in" | "sign-up", reason?: string) => void;
   requireAuth: (actionLabel?: string) => boolean;
   signOut: () => Promise<void>;
   createPost: (input: CreatePostInput) => Promise<PostDTO | null>;
@@ -181,9 +183,10 @@ export function SocialStoreProvider({
   const [realtimeStatus, setRealtimeStatus] = useState("connecting");
   const [composerOpen, setComposerOpen] = useState(false);
   const [authPromptOpen, setAuthPromptOpen] = useState(false);
-  const [authPromptReason, setAuthPromptReason] = useState(
-    "join the conversation"
+  const [authPromptMode, setAuthPromptMode] = useState<"sign-in" | "sign-up">(
+    "sign-in"
   );
+  const [authPromptReason, setAuthPromptReason] = useState("");
 
   const fetchingRef = useRef(false);
   const pendingRefreshRef = useRef(false);
@@ -396,9 +399,19 @@ export function SocialStoreProvider({
 
   const isAuthenticated = Boolean(currentUser);
 
+  const openAuthModal = useCallback(
+    (mode: "sign-in" | "sign-up" = "sign-in", reason = "") => {
+      setAuthPromptMode(mode);
+      setAuthPromptReason(reason);
+      setAuthPromptOpen(true);
+    },
+    []
+  );
+
   const requireAuth = useCallback(
     (actionLabel = "continue") => {
       if (currentUser) return true;
+      setAuthPromptMode("sign-in");
       setAuthPromptReason(actionLabel);
       setAuthPromptOpen(true);
       return false;
@@ -1039,7 +1052,9 @@ export function SocialStoreProvider({
     setComposerOpen,
     authPromptOpen,
     setAuthPromptOpen,
+    authPromptMode,
     authPromptReason,
+    openAuthModal,
     requireAuth,
     signOut,
     createPost,

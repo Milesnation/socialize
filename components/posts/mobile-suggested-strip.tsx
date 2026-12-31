@@ -1,75 +1,74 @@
 "use client";
 
-import React from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { Check, Plus, RefreshCw } from "lucide-react";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { useSocialStore } from "@/components/providers/social-store";
 import { cn } from "@/lib/utils";
 
+interface MobileSuggestedStripProps {
+  /** Index of this inline timeline shelf (0 after post 5, 1 after post 10, etc.) */
+  slotIndex?: number;
+}
+
 /**
- * Mobile-only horizontal suggested creators strip inspired by the breezy
- * rounded-portrait rhythm at the top of design/mobile.png, scoped strictly
- * to Socialize's Suggested Users feature (no fake Stories).
+ * Dynamic inline Suggested People shelf inserted into the timeline every 5 posts
+ * on viewports where the right sidebar isn't visible. Each slot dynamically
+ * rotates through unfollowed creators and supports on-demand shuffling.
  */
-export function MobileSuggestedStrip() {
-  const {
-    currentUser,
-    isAuthenticated,
-    suggestedUsers,
-    toggleFollow,
-    shuffleSuggestedUsers,
-    setComposerOpen,
-    requireAuth,
-  } = useSocialStore();
+export function MobileSuggestedStrip({
+  slotIndex = 0,
+}: MobileSuggestedStripProps) {
+  const { currentUser, users, toggleFollow } = useSocialStore();
+  const [localSeed, setLocalSeed] = useState(0);
+
+  const slotUsers = useMemo(() => {
+    const candidates = users.filter(
+      (u) => u.id !== currentUser?.id && !u.isFollowing
+    );
+    if (candidates.length === 0) return [];
+    if (candidates.length <= 5) {
+      const start = (slotIndex * 2 + localSeed) % candidates.length;
+      return [...candidates.slice(start), ...candidates.slice(0, start)];
+    }
+    const start = (slotIndex * 3 + localSeed * 2) % candidates.length;
+    const rotated = [...candidates.slice(start), ...candidates.slice(0, start)];
+    return rotated.slice(0, 6);
+  }, [currentUser?.id, localSeed, slotIndex, users]);
+
+  if (slotUsers.length === 0) return null;
 
   return (
-    <section aria-label="Suggested creators" className="md:hidden">
-      <div className="mb-2 flex items-center justify-between px-1">
-        <h2 className="text-xs font-semibold text-muted-foreground">
-          Suggested People
-        </h2>
+    <section
+      aria-label="Suggested people"
+      className="surface-card p-3.5 xl:hidden"
+    >
+      <div className="mb-2.5 flex items-center justify-between px-0.5">
+        <div>
+          <h2 className="text-xs font-bold text-foreground">
+            Suggested People
+          </h2>
+          <p className="text-[11px] text-muted-foreground">
+            Creators you might want to follow
+          </p>
+        </div>
         <button
           type="button"
-          onClick={shuffleSuggestedUsers}
-          className="inline-flex items-center gap-1 text-xs font-semibold text-primary"
+          onClick={() => setLocalSeed((s) => s + 1)}
+          className="inline-flex items-center gap-1 rounded-full bg-muted/70 px-2.5 py-1 text-xs font-semibold text-primary transition-colors hover:bg-muted"
         >
           <RefreshCw className="size-3" />
           Shuffle
         </button>
       </div>
 
-      <div className="no-scrollbar flex items-stretch gap-2.5 overflow-x-auto pb-1">
-        {/* Quick Create Post tile (mirroring first tile of mobile reference) */}
-        <button
-          type="button"
-          onClick={() => {
-            if (requireAuth("create a post")) setComposerOpen(true);
-          }}
-          className="flex w-[86px] shrink-0 flex-col items-center justify-center rounded-2xl border border-border/70 bg-card/95 p-2.5 shadow-xs transition-transform active:scale-95"
-        >
-          <div className="relative">
-            <UserAvatar
-              src={currentUser?.avatarUrl}
-              name={currentUser?.name ?? "You"}
-              size="lg"
-            />
-            <span className="absolute -right-0.5 -bottom-0.5 inline-flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground ring-2 ring-card">
-              <Plus className="size-3.5 stroke-[2.5]" />
-            </span>
-          </div>
-          <span className="mt-2 truncate text-[11px] font-semibold text-foreground">
-            {isAuthenticated ? "New Post" : "Sign In"}
-          </span>
-        </button>
-
-        {/* Suggested creator cards */}
-        {suggestedUsers.map((user) => (
+      <div className="no-scrollbar flex items-stretch gap-2.5 overflow-x-auto pb-0.5">
+        {slotUsers.map((user) => (
           <div
             key={user.id}
-            className="relative flex h-[112px] w-[96px] shrink-0 flex-col justify-between overflow-hidden rounded-2xl border border-border/60 bg-card shadow-xs"
+            className="relative flex h-[116px] w-[100px] shrink-0 flex-col justify-between overflow-hidden rounded-2xl border border-border/60 bg-card shadow-xs"
           >
-            {/* Subtle cover backdrop */}
             {user.bannerUrl && (
               // eslint-disable-next-line @next/next/no-img-element
               <img

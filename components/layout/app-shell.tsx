@@ -6,10 +6,10 @@ import { DesktopHeader } from "@/components/layout/desktop-header";
 import { LeftSidebar } from "@/components/layout/left-sidebar";
 import { RightSidebar } from "@/components/layout/right-sidebar";
 import { MobileHeader } from "@/components/layout/mobile-header";
-import { MobileBottomNav } from "@/components/layout/mobile-bottom-nav";
 import { AuthPromptDialog } from "@/components/layout/auth-prompt-dialog";
 import { PostComposerDialog } from "@/components/posts/post-composer";
 import { CallOverlay } from "@/components/messages/call-overlay";
+import { PwaInstallPrompt } from "@/components/layout/pwa-install-prompt";
 import { LiquidGlassFilterSVG } from "@/components/ui/liquid-glass-filter";
 import { cn } from "@/lib/utils";
 
@@ -42,7 +42,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
       <MobileHeader />
 
       {/* 3-Column Desktop Shell (widens cleanly for split-pane Messenger) */}
-      <div className="mx-auto flex w-full max-w-[1320px] items-start gap-6 px-3.5 pt-2 pb-28 sm:px-5 md:pt-5 md:pb-12">
+      <div className="mx-auto flex w-full max-w-[1320px] items-start gap-6 px-3.5 pt-3 pb-10 sm:px-5 md:pt-5 md:pb-12">
         <LeftSidebar />
 
         <main
@@ -59,14 +59,14 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
         {!isMessagesPage && <RightSidebar />}
       </div>
 
-      {/* Mobile Floating Liquid Glass Dock */}
+      {/* Liquid Glass SVG filter for segmented controls */}
       <LiquidGlassFilterSVG />
-      <MobileBottomNav />
 
-      {/* Shared Modals & Global Call Overlay */}
+      {/* Shared Modals, Global Call Overlay & First-Time PWA Install Prompt */}
       <PostComposerDialog />
       <AuthPromptDialog />
       <CallOverlay />
+      <PwaInstallPrompt />
     </div>
   );
 }

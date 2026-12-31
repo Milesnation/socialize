@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { CreateStoryDialog } from "@/components/stories/create-story-dialog";
+import { getStoryGradientClass } from "@/components/stories/story-gradients";
 import {
   StoryViewer,
   type StoryGroup,
@@ -63,6 +64,11 @@ export function StoriesTray() {
     [currentUser, storyGroups]
   );
 
+  const ownGroup = ownGroupIndex >= 0 ? storyGroups[ownGroupIndex] : null;
+  const ownLatestStory = ownGroup
+    ? ownGroup.stories[ownGroup.stories.length - 1]
+    : null;
+
   const otherGroups = useMemo(
     () =>
       storyGroups
@@ -87,120 +93,199 @@ export function StoriesTray() {
 
   return (
     <>
-      <section
-        aria-label="24-hour stories"
-        className="surface-card px-3.5 py-3"
-      >
-        <div className="flex items-start gap-3.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {/* Your Story Tile */}
+      <section aria-label="24-hour stories">
+        <div className="mb-2 flex items-center justify-between px-1">
+          <h2 className="text-xs font-semibold text-muted-foreground">
+            Stories
+          </h2>
+          {isAuthenticated && (
+            <button
+              type="button"
+              onClick={() => {
+                if (requireAuth("share a story")) setCreateOpen(true);
+              }}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+            >
+              <Plus className="size-3.5" />
+              Add Story
+            </button>
+          )}
+        </div>
+
+        <div className="no-scrollbar flex items-stretch gap-2.5 overflow-x-auto pb-1">
+          {/* First Card: Your Story */}
           {isAuthenticated && currentUser && (
-            <div className="flex w-[68px] shrink-0 flex-col items-center gap-1.5">
-              <div className="relative">
+            ownGroup && ownLatestStory ? (
+              <div className="relative flex h-[122px] w-[96px] shrink-0 flex-col justify-between overflow-hidden rounded-2xl border border-border/60 bg-card shadow-xs">
+                {/* Clickable preview area opens your story */}
                 <button
                   type="button"
-                  onClick={() => {
-                    if (ownGroupIndex >= 0) {
-                      openGroup(ownGroupIndex);
-                    } else {
-                      setCreateOpen(true);
-                    }
-                  }}
-                  aria-label={
-                    ownGroupIndex >= 0
-                      ? "View your story"
-                      : "Create a 24-hour story"
-                  }
-                  className={cn(
-                    "block rounded-full p-[2.5px] transition-transform active:scale-95",
-                    ownGroupIndex >= 0
-                      ? "bg-gradient-to-tr from-sky-500 via-indigo-500 to-fuchsia-500"
-                      : "border border-dashed border-primary/55 bg-muted/40"
-                  )}
+                  onClick={() => openGroup(ownGroupIndex)}
+                  aria-label="View your story"
+                  className="absolute inset-0 z-0 text-left focus:outline-none"
                 >
-                  <div className="rounded-full bg-card p-[2px]">
+                  {ownLatestStory.mediaUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={ownLatestStory.mediaUrl}
+                      alt=""
+                      aria-hidden="true"
+                      className="size-full object-cover"
+                    />
+                  ) : (
+                    <div
+                      className={cn(
+                        "flex size-full items-center justify-center px-2 text-center",
+                        getStoryGradientClass(ownLatestStory.bgGradient)
+                      )}
+                    >
+                      <span className="line-clamp-3 text-[10px] font-bold text-white/95">
+                        {ownLatestStory.caption}
+                      </span>
+                    </div>
+                  )}
+                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/25 to-slate-950/15" />
+                </button>
+
+                <div className="pointer-events-none relative z-10 flex items-start justify-between p-2">
+                  <div className="rounded-full bg-gradient-to-tr from-sky-500 via-indigo-500 to-fuchsia-500 p-[1.5px]">
                     <UserAvatar
                       src={currentUser.avatarUrl}
                       name={currentUser.name}
-                      size="lg"
-                      className="size-13"
+                      size="xs"
+                      className="ring-1 ring-card"
                     />
                   </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (requireAuth("share a story")) {
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
                       setCreateOpen(true);
-                    }
-                  }}
-                  aria-label="Add a new story"
-                  title="Add to your story"
-                  className="absolute -right-0.5 -bottom-0.5 inline-flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm ring-2 ring-card transition-transform hover:scale-105"
-                >
-                  <Plus className="size-3.5 stroke-[2.5]" />
-                </button>
-              </div>
-              <span className="w-full truncate text-center text-[11px] font-medium text-foreground">
-                Your Story
-              </span>
-            </div>
-          )}
+                    }}
+                    aria-label="Add another story"
+                    title="Add to your story"
+                    className="pointer-events-auto inline-flex size-6 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm transition-transform hover:scale-105 active:scale-95"
+                  >
+                    <Plus className="size-3.5 stroke-[2.5]" />
+                  </button>
+                </div>
 
-          {/* Other Creators' Active Stories */}
-          {otherGroups.map(({ group, idx }) => (
-            <button
-              key={group.author.id}
-              type="button"
-              onClick={() => openGroup(idx)}
-              className="group flex w-[68px] shrink-0 flex-col items-center gap-1.5 text-center"
-            >
-              <div
-                className={cn(
-                  "rounded-full p-[2.5px] transition-transform group-hover:scale-[1.03] group-active:scale-95",
-                  group.hasUnseen
-                    ? "bg-gradient-to-tr from-amber-400 via-rose-500 to-indigo-500"
-                    : "bg-border"
-                )}
-              >
-                <div className="rounded-full bg-card p-[2px]">
-                  <UserAvatar
-                    src={group.author.avatarUrl}
-                    name={group.author.name}
-                    size="lg"
-                    className="size-13"
-                  />
+                <div className="pointer-events-none relative z-10 px-2 pb-2 text-left">
+                  <p className="truncate text-[11px] font-bold text-white drop-shadow-xs">
+                    Your Story
+                  </p>
+                  <p className="truncate text-[10px] text-white/80 tabular-nums">
+                    {ownGroup.stories.length}{" "}
+                    {ownGroup.stories.length === 1 ? "item" : "items"}
+                  </p>
                 </div>
               </div>
-              <span
-                className={cn(
-                  "w-full truncate text-[11px]",
-                  group.hasUnseen
-                    ? "font-semibold text-foreground"
-                    : "font-medium text-muted-foreground"
-                )}
+            ) : (
+              <button
+                type="button"
+                onClick={() => setCreateOpen(true)}
+                aria-label="Create a 24-hour story"
+                className="flex h-[122px] w-[96px] shrink-0 flex-col items-center justify-center rounded-2xl border border-border/70 bg-card/95 p-2.5 shadow-xs transition-transform active:scale-95"
               >
-                {group.author.name.split(" ")[0]}
-              </span>
-            </button>
-          ))}
+                <div className="relative">
+                  <UserAvatar
+                    src={currentUser.avatarUrl}
+                    name={currentUser.name}
+                    size="lg"
+                  />
+                  <span className="absolute -right-0.5 -bottom-0.5 inline-flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground ring-2 ring-card">
+                    <Plus className="size-3.5 stroke-[2.5]" />
+                  </span>
+                </div>
+                <span className="mt-2 truncate text-[11px] font-semibold text-foreground">
+                  Your Story
+                </span>
+              </button>
+            )
+          )}
 
-          {/* Helpful hint when signed-in user is the first to post a story */}
-          {isAuthenticated && otherGroups.length === 0 && ownGroupIndex < 0 && (
+          {/* Other Creators' 24h Story Portrait Cards */}
+          {otherGroups.map(({ group, idx }) => {
+            const latest = group.stories[group.stories.length - 1];
+            return (
+              <button
+                key={group.author.id}
+                type="button"
+                onClick={() => openGroup(idx)}
+                className="group relative flex h-[122px] w-[96px] shrink-0 flex-col justify-between overflow-hidden rounded-2xl border border-border/60 bg-card text-left shadow-xs transition-transform active:scale-95"
+              >
+                {latest.mediaUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={latest.mediaUrl}
+                    alt=""
+                    aria-hidden="true"
+                    className="absolute inset-0 size-full object-cover transition-transform duration-300 group-hover:scale-105"
+                  />
+                ) : (
+                  <div
+                    className={cn(
+                      "absolute inset-0 flex items-center justify-center px-2 text-center",
+                      getStoryGradientClass(latest.bgGradient)
+                    )}
+                  >
+                    <span className="line-clamp-3 text-[10px] font-bold text-white/95">
+                      {latest.caption}
+                    </span>
+                  </div>
+                )}
+
+                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/30 to-slate-950/15" />
+
+                <div className="relative z-10 flex items-start justify-between p-2">
+                  <div
+                    className={cn(
+                      "rounded-full p-[1.5px]",
+                      group.hasUnseen
+                        ? "bg-gradient-to-tr from-amber-400 via-rose-500 to-indigo-500"
+                        : "bg-white/60"
+                    )}
+                  >
+                    <UserAvatar
+                      src={group.author.avatarUrl}
+                      name={group.author.name}
+                      size="xs"
+                      className="ring-1 ring-slate-950/50"
+                    />
+                  </div>
+
+                  {group.stories.length > 1 && (
+                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-black/50 px-1.5 text-[10px] font-bold text-white backdrop-blur-sm tabular-nums">
+                      {group.stories.length}
+                    </span>
+                  )}
+                </div>
+
+                <div className="relative z-10 px-2 pb-2">
+                  <p className="truncate text-[11px] font-bold text-white drop-shadow-xs">
+                    {group.author.name.split(" ")[0]}
+                  </p>
+                  <p className="truncate text-[10px] text-white/80">
+                    @{group.author.username}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
+
+          {/* Subtle prompt card if no active stories yet */}
+          {isAuthenticated && otherGroups.length === 0 && !ownGroup && (
             <button
               type="button"
               onClick={() => setCreateOpen(true)}
-              className="flex flex-1 items-center gap-3 rounded-2xl border border-dashed border-border/80 bg-muted/30 px-4 py-3 text-left transition-colors hover:border-primary/40 hover:bg-muted/55"
+              className="flex h-[122px] min-w-[200px] flex-1 flex-col justify-center rounded-2xl border border-dashed border-border/80 bg-card/60 px-4 text-left transition-colors hover:border-primary/40 hover:bg-card"
             >
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-foreground">
-                  Share a 24-hour story
-                </p>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">
-                  Post a framed photo or quick text update — disappears automatically after 24h.
-                </p>
-              </div>
+              <p className="text-xs font-semibold text-foreground">
+                Share a 24-hour story
+              </p>
+              <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
+                Frame a photo or post a quick update — vanishes automatically in 24h.
+              </p>
             </button>
           )}
         </div>

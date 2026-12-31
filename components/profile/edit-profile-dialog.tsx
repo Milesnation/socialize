@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Camera, ImageIcon, Loader2 } from "lucide-react";
 import {
@@ -18,11 +19,16 @@ import { UserAvatar } from "@/components/ui/user-avatar";
 import {
   AVATAR_ASPECT_PRESETS,
   BANNER_ASPECT_PRESETS,
-  ImageCropDialog,
-} from "@/components/ui/image-crop-dialog";
+} from "@/lib/crop-presets";
 import { useSocialStore } from "@/components/providers/social-store";
 import { uploadFileToNeonStorage } from "@/lib/upload-client";
 import type { UserProfile } from "@/lib/types";
+
+const ImageCropDialog = dynamic(
+  () =>
+    import("@/components/ui/image-crop-dialog").then((m) => m.ImageCropDialog),
+  { ssr: false }
+);
 
 interface EditProfileDialogProps {
   user: UserProfile;
@@ -46,9 +52,9 @@ function EditProfileForm({
   const [location, setLocation] = useState(user.location ?? "");
   const [website, setWebsite] = useState(user.website ?? "");
   const [avatarUrl, setAvatarUrl] = useState<string | null>(user.avatarUrl);
-  const [avatarKey, setAvatarKey] = useState<string | null | undefined>(undefined);
+  const avatarKeyRef = useRef<string | null | undefined>(undefined);
   const [bannerUrl, setBannerUrl] = useState<string | null>(user.bannerUrl);
-  const [bannerKey, setBannerKey] = useState<string | null | undefined>(undefined);
+  const bannerKeyRef = useRef<string | null | undefined>(undefined);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,10 +91,10 @@ function EditProfileForm({
       const uploaded = await uploadFileToNeonStorage(croppedFile, folder);
       if (folder === "avatars") {
         setAvatarUrl(uploaded.url);
-        setAvatarKey(uploaded.key);
+        avatarKeyRef.current = uploaded.key;
       } else {
         setBannerUrl(uploaded.url);
-        setBannerKey(uploaded.key);
+        bannerKeyRef.current = uploaded.key;
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed.");
@@ -109,9 +115,9 @@ function EditProfileForm({
         location,
         website,
         avatarUrl,
-        avatarKey,
+        avatarKey: avatarKeyRef.current,
         bannerUrl,
-        bannerKey,
+        bannerKey: bannerKeyRef.current,
       });
       if (!res.ok) {
         setError(res.error ?? "Unable to update profile.");
@@ -290,30 +296,32 @@ function EditProfileForm({
         </DialogFooter>
       </form>
 
-      <ImageCropDialog
-        file={pendingCrop?.file ?? null}
-        open={Boolean(pendingCrop)}
-        onOpenChange={(next) => {
-          if (!next) setPendingCrop(null);
-        }}
-        title={
-          pendingCrop?.folder === "avatars"
-            ? "Frame Profile Photo"
-            : "Frame Cover Banner"
-        }
-        description="Zoom and drag to position the visible portion of your image."
-        confirmLabel={
-          pendingCrop?.folder === "avatars" ? "Use Avatar" : "Use Banner"
-        }
-        presets={
-          pendingCrop?.folder === "avatars"
-            ? AVATAR_ASPECT_PRESETS
-            : BANNER_ASPECT_PRESETS
-        }
-        circularMask={pendingCrop?.folder === "avatars"}
-        maxOutputPx={pendingCrop?.folder === "avatars" ? 600 : 1600}
-        onConfirm={handleCropConfirm}
-      />
+      {pendingCrop && (
+        <ImageCropDialog
+          file={pendingCrop.file}
+          open={Boolean(pendingCrop)}
+          onOpenChange={(next) => {
+            if (!next) setPendingCrop(null);
+          }}
+          title={
+            pendingCrop.folder === "avatars"
+              ? "Frame Profile Photo"
+              : "Frame Cover Banner"
+          }
+          description="Zoom and drag to position the visible portion of your image."
+          confirmLabel={
+            pendingCrop.folder === "avatars" ? "Use Avatar" : "Use Banner"
+          }
+          presets={
+            pendingCrop.folder === "avatars"
+              ? AVATAR_ASPECT_PRESETS
+              : BANNER_ASPECT_PRESETS
+          }
+          circularMask={pendingCrop.folder === "avatars"}
+          maxOutputPx={pendingCrop.folder === "avatars" ? 600 : 1600}
+          onConfirm={handleCropConfirm}
+        />
+      )}
     </>
   );
 }

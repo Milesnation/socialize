@@ -336,6 +336,7 @@ export function AuthCardForm({
 
     if (!popup) {
       // Fallback to standard redirect if browser blocks popups (e.g., standalone PWA WebView)
+      let redirected = false;
       try {
         const res = await authClient.signIn.social({
           provider: "google",
@@ -344,14 +345,16 @@ export function AuthCardForm({
         if (res?.error) {
           setErrorMsg(res.error.message || "Google sign-in failed.");
           toast.error(res.error.message || "Google sign-in failed.");
-          setPending(false);
+        } else {
+          redirected = true;
         }
       } catch (err) {
         const msg =
           err instanceof Error ? err.message : "Google sign-in failed.";
         setErrorMsg(msg);
         toast.error(msg);
-        setPending(false);
+      } finally {
+        if (!redirected) setPending(false);
       }
       return;
     }
@@ -721,25 +724,28 @@ export function AuthCardForm({
       ) : (
         <form onSubmit={handleOtpSubmit} className="flex flex-col gap-4">
           <div className="flex justify-between gap-2">
-            {otpDigits.map((digit, idx) => (
-              <input
-                key={idx}
-                id={`otp-digit-${idx}`}
-                type="text"
-                inputMode="numeric"
-                maxLength={1}
-                value={digit}
-                onChange={(e) => handleOtpChange(idx, e.target.value)}
-                onPaste={handleOtpPaste}
-                onKeyDown={(e) => {
-                  if (e.key === "Backspace" && !digit && idx > 0) {
-                    document.getElementById(`otp-digit-${idx - 1}`)?.focus();
-                  }
-                }}
-                aria-label={`Verification digit ${idx + 1}`}
-                className="h-12 w-full rounded-xl border border-border bg-muted/50 text-center font-mono text-lg font-bold text-foreground focus:border-primary focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/20"
-              />
-            ))}
+            {[0, 1, 2, 3, 4, 5].map((slot) => {
+              const digit = otpDigits[slot] ?? "";
+              return (
+                <input
+                  key={`otp-slot-${slot}`}
+                  id={`otp-digit-${slot}`}
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={1}
+                  value={digit}
+                  onChange={(e) => handleOtpChange(slot, e.target.value)}
+                  onPaste={handleOtpPaste}
+                  onKeyDown={(e) => {
+                    if (e.key === "Backspace" && !digit && slot > 0) {
+                      document.getElementById(`otp-digit-${slot - 1}`)?.focus();
+                    }
+                  }}
+                  aria-label={`Verification digit ${slot + 1}`}
+                  className="h-12 w-full rounded-xl border border-border bg-muted/50 text-center font-mono text-lg font-bold text-foreground focus:border-primary focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/20"
+                />
+              );
+            })}
           </div>
 
           {otpPurpose === "forget-password" && (

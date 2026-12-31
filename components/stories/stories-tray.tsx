@@ -1,21 +1,33 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { Plus } from "lucide-react";
 import { UserAvatar } from "@/components/ui/user-avatar";
-import { CreateStoryDialog } from "@/components/stories/create-story-dialog";
 import { getStoryGradientClass } from "@/components/stories/story-gradients";
-import {
-  StoryViewer,
-  type StoryGroup,
-} from "@/components/stories/story-viewer";
+import type { StoryGroup } from "@/components/stories/story-viewer";
 import { useSocialStore } from "@/components/providers/social-store";
+import { useNow } from "@/lib/hooks/use-now";
 import { getOptimizedMediaUrl } from "@/lib/media-url";
 import { cn } from "@/lib/utils";
 
+const CreateStoryDialog = dynamic(
+  () =>
+    import("@/components/stories/create-story-dialog").then(
+      (m) => m.CreateStoryDialog
+    ),
+  { ssr: false }
+);
+
+const StoryViewer = dynamic(
+  () => import("@/components/stories/story-viewer").then((m) => m.StoryViewer),
+  { ssr: false }
+);
+
 export function StoriesTray() {
-  const { currentUser, isAuthenticated, stories, nowMs, requireAuth } =
+  const { currentUser, isAuthenticated, stories, requireAuth } =
     useSocialStore();
+  const nowMs = useNow(60_000);
   const [createOpen, setCreateOpen] = useState(false);
   const [viewerState, setViewerState] = useState<{
     groupIndex: number;
@@ -302,7 +314,9 @@ export function StoriesTray() {
         </div>
       </section>
 
-      <CreateStoryDialog open={createOpen} onOpenChange={setCreateOpen} />
+      {createOpen && (
+        <CreateStoryDialog open={createOpen} onOpenChange={setCreateOpen} />
+      )}
 
       {viewerState && storyGroups.length > 0 && (
         <StoryViewer

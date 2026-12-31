@@ -20,34 +20,21 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import {
+  AVATAR_ASPECT_PRESETS,
+  BANNER_ASPECT_PRESETS,
+  POST_ASPECT_PRESETS,
+  STORY_ASPECT_PRESETS,
+  type CropAspectPreset,
+} from "@/lib/crop-presets";
 
-export interface CropAspectPreset {
-  id: string;
-  label: string;
-  /** Width / Height ratio. Omit or null for "Original" image aspect ratio. */
-  ratio: number | null;
-}
-
-export const POST_ASPECT_PRESETS: CropAspectPreset[] = [
-  { id: "original", label: "Original", ratio: null },
-  { id: "1:1", label: "1:1", ratio: 1 },
-  { id: "4:5", label: "4:5", ratio: 4 / 5 },
-  { id: "16:9", label: "16:9", ratio: 16 / 9 },
-];
-
-export const STORY_ASPECT_PRESETS: CropAspectPreset[] = [
-  { id: "9:16", label: "9:16 Story", ratio: 9 / 16 },
-  { id: "4:5", label: "4:5", ratio: 4 / 5 },
-  { id: "1:1", label: "1:1", ratio: 1 },
-];
-
-export const AVATAR_ASPECT_PRESETS: CropAspectPreset[] = [
-  { id: "1:1", label: "1:1", ratio: 1 },
-];
-
-export const BANNER_ASPECT_PRESETS: CropAspectPreset[] = [
-  { id: "3:1", label: "3:1 Cover", ratio: 3 },
-];
+export {
+  AVATAR_ASPECT_PRESETS,
+  BANNER_ASPECT_PRESETS,
+  POST_ASPECT_PRESETS,
+  STORY_ASPECT_PRESETS,
+  type CropAspectPreset,
+};
 
 interface ImageCropDialogProps {
   file: File | null;
@@ -236,11 +223,9 @@ function ImageCropEditor({
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     e.preventDefault();
     const delta = e.deltaY < 0 ? 0.12 : -0.12;
-    setZoom((prev) => {
-      const next = Math.max(1, Math.min(3, Number((prev + delta).toFixed(2))));
-      setOffset((o) => clampOffset(o.x, o.y, next));
-      return next;
-    });
+    const next = Math.max(1, Math.min(3, Number((zoom + delta).toFixed(2))));
+    setZoom(next);
+    setOffset((o) => clampOffset(o.x, o.y, next));
   };
 
   const handleZoomChange = (nextZoom: number) => {

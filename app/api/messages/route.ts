@@ -1,13 +1,54 @@
-import { NextResponse } from "next/server";
+import { connection, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
+import {
+  loadConversationMessages,
+  loadUserConversations,
+} from "@/lib/queries/entities";
 import {
   isOwnedStorageKey,
   isSafeMediaUrl,
   readJsonBody,
 } from "@/lib/security";
 import { resolveStoredMediaUrl } from "@/lib/storage";
+
+export async function GET(request: Request) {
+  await connection();
+  const user = await getSessionUser();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  try {
+    const { searchParams } = new URL(request.url);
+    const conversationId = searchParams.get("conversationId");
+
+    if (conversationId) {
+      const messages = await loadConversationMessages(conversationId, user.id);
+      if (messages === null) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+      return NextResponse.json(
+        { messages },
+        { headers: { "Cache-Control": "private, no-store" } }
+      );
+    }
+
+    const { conversations, latestMessages } = await loadUserConversations(
+      user.id
+    );
+    return NextResponse.json(
+      { conversations, messages: latestMessages },
+      { headers: { "Cache-Control": "private, no-store" } }
+    );
+  } catch (err) {
+    console.error("[GET /api/messages]", err);
+    return NextResponse.json(
+      { error: "Failed to load messages." },
+      { status: 500 }
+    );
+  }
+}
 
 const actionSchema = z.discriminatedUnion("action", [
   z.object({
@@ -79,7 +120,14 @@ export async function POST(request: Request) {
     });
 
     if (existing) {
-      const peer = existing.participants.find((p) => p.userId !== user.id)!.user;
+      const peerPart = existing.participants.find((p) => p.userId !== user.id);
+      if (!peerPart) {
+        return NextResponse.json(
+          { error: "Conversation peer not found." },
+          { status: 404 }
+        );
+      }
+      const peer = peerPart.user;
       return NextResponse.json({
         conversation: {
           id: existing.id,

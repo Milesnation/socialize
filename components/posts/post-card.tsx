@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   Bookmark,
@@ -18,6 +19,7 @@ import {
 import { toast } from "sonner";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { Badge } from "@/components/ui/badge";
+import { EditCountdownBadge } from "@/components/ui/edit-countdown";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -36,62 +38,70 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { PostImageGrid } from "@/components/posts/post-image-grid";
-import { EditPostDialog } from "@/components/posts/edit-post-dialog";
 import { useSocialStore } from "@/components/providers/social-store";
-import {
-  formatRemainingEditTime,
-  getRemainingEditMs,
-  isWithinEditWindow,
-} from "@/lib/domain/edit-window";
+import { useNow } from "@/lib/hooks/use-now";
+import { isWithinEditWindow } from "@/lib/domain/edit-window";
 import { formatCompactNumber, formatPostTimestamp } from "@/lib/format";
 import type { PostDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
+
+const EditPostDialog = dynamic(
+  () =>
+    import("@/components/posts/edit-post-dialog").then(
+      (m) => m.EditPostDialog
+    ),
+  { ssr: false }
+);
 
 interface PostCardProps {
   post: PostDTO;
   isDetailView?: boolean;
   priority?: boolean;
+  deferRender?: boolean;
 }
 
-export function PostCard({
+export const PostCard = React.memo(function PostCard({
   post,
   isDetailView = false,
   priority = false,
+  deferRender = false,
 }: PostCardProps) {
   const {
-    nowMs,
     currentUser,
-    users,
+    getUserById,
     toggleLike,
     toggleRepost,
     toggleBookmark,
     toggleFollow,
     deletePost,
   } = useSocialStore();
+  const nowMs = useNow(60_000);
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
   const isOwner = currentUser?.id === post.authorId;
-  const nowDate = new Date(nowMs);
-  const canEdit = isOwner && isWithinEditWindow(post.createdAt, nowDate);
-  const remainingEditLabel = canEdit
-    ? formatRemainingEditTime(getRemainingEditMs(post.createdAt, nowDate))
-    : null;
+  const canEdit = isOwner && isWithinEditWindow(post.createdAt, new Date(nowMs));
 
-  const authorProfile = users.find((u) => u.id === post.authorId);
-  const showMobileFollowChip =
-    !isOwner && authorProfile && !isDetailView;
+  const authorProfile = getUserById(post.authorId);
+  const showMobileFollowChip = !isOwner && authorProfile && !isDetailView;
 
   const handleCopyLink = () => {
     if (typeof window !== "undefined") {
-      navigator.clipboard?.writeText(`${window.location.origin}/post/${post.id}`);
+      void navigator.clipboard?.writeText(
+        `${window.location.origin}/post/${post.id}`
+      );
       toast.success("Post link copied.");
     }
   };
 
   return (
     <>
-      <article className="surface-card p-4 sm:p-5 transition-colors">
+      <article
+        className={cn(
+          "surface-card p-4 sm:p-5 transition-colors",
+          deferRender && "feed-card-cv"
+        )}
+      >
         {/* Optional Repost attribution row */}
         {post.repostedBy && (
           <div className="mb-2.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
@@ -157,7 +167,7 @@ export function PostCard({
             </div>
           </div>
 
-          {/* Right controls: Mobile quick Follow pill (inspired by mobile.png) + Overflow menu */}
+          {/* Right controls: Mobile quick Follow pill + Overflow menu */}
           <div className="flex shrink-0 items-center gap-1.5">
             {showMobileFollowChip && authorProfile && (
               <button
@@ -212,10 +222,7 @@ export function PostCard({
                         <Pencil className="size-4 text-primary" />
                         <div className="flex flex-1 items-center justify-between gap-2">
                           <span>Edit post</span>
-                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-primary tabular-nums">
-                            <Clock className="size-3" />
-                            {remainingEditLabel}
-                          </span>
+                          <EditCountdownBadge createdAt={post.createdAt} />
                         </div>
                       </DropdownMenuItem>
                     ) : (
@@ -257,9 +264,12 @@ export function PostCard({
         )}
 
         {/* Images (1 to 4 responsive grid + lightbox) */}
-        <PostImageGrid images={post.images} priority={priority || isDetailView} />
+        <PostImageGrid
+          images={post.images}
+          priority={priority || isDetailView}
+        />
 
-        {/* Desktop Engagement Footer (echoing website-ui.png) */}
+        {/* Desktop Engagement Footer */}
         <div className="mt-4 hidden items-center justify-between border-t border-border/70 pt-3 sm:flex">
           <div className="flex items-center gap-1">
             <button
@@ -321,7 +331,9 @@ export function PostCard({
             type="button"
             onClick={() => toggleBookmark(post.id)}
             aria-pressed={post.viewerHasBookmarked}
-            aria-label={post.viewerHasBookmarked ? "Remove bookmark" : "Bookmark post"}
+            aria-label={
+              post.viewerHasBookmarked ? "Remove bookmark" : "Bookmark post"
+            }
             className={cn(
               "inline-flex size-8 items-center justify-center rounded-xl transition-colors",
               post.viewerHasBookmarked
@@ -338,10 +350,9 @@ export function PostCard({
           </button>
         </div>
 
-        {/* Mobile Pill Engagement Bar (directly inspired by design/mobile.png!) */}
+        {/* Mobile Pill Engagement Bar */}
         <div className="mt-3.5 flex items-center justify-between gap-2 pt-1 sm:hidden">
           <div className="flex items-center gap-2">
-            {/* Combined stats pill */}
             <div className="inline-flex items-center rounded-full bg-muted/80 p-0.5">
               <button
                 type="button"
@@ -380,7 +391,6 @@ export function PostCard({
               </button>
             </div>
 
-            {/* Soft Comment Pill CTA */}
             <Link
               href={`/post/${post.id}#comments`}
               className="inline-flex items-center gap-1.5 rounded-full bg-muted/80 px-3.5 py-2 text-xs font-medium text-muted-foreground transition-colors active:scale-95"
@@ -398,21 +408,28 @@ export function PostCard({
             type="button"
             onClick={() => toggleBookmark(post.id)}
             aria-pressed={post.viewerHasBookmarked}
-            aria-label={post.viewerHasBookmarked ? "Remove bookmark" : "Bookmark post"}
+            aria-label={
+              post.viewerHasBookmarked ? "Remove bookmark" : "Bookmark post"
+            }
             className={cn(
               "inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-muted/80 transition-colors",
-              post.viewerHasBookmarked ? "text-primary" : "text-muted-foreground"
+              post.viewerHasBookmarked
+                ? "text-primary"
+                : "text-muted-foreground"
             )}
           >
             <Bookmark
-              className={cn("size-4", post.viewerHasBookmarked && "fill-current")}
+              className={cn(
+                "size-4",
+                post.viewerHasBookmarked && "fill-current"
+              )}
             />
           </button>
         </div>
       </article>
 
-      {/* Edit Post Modal (1-hour window) */}
-      {isOwner && (
+      {/* Edit Post Modal (mounted lazily only when opened) */}
+      {isOwner && editOpen && (
         <EditPostDialog
           post={post}
           open={editOpen}
@@ -420,30 +437,35 @@ export function PostCard({
         />
       )}
 
-      {/* Delete Confirmation Dialog */}
-      <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
-        <AlertDialogContent className="rounded-2xl">
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete this post?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This permanently removes your post, its comments, and all attached images. This action cannot be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel className="rounded-xl">Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() => {
-                deletePost(post.id);
-                setDeleteOpen(false);
-              }}
-              className="rounded-xl bg-destructive text-white hover:bg-destructive/90"
-            >
-              Delete Post
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {/* Delete Confirmation Dialog (mounted only when opened) */}
+      {deleteOpen && (
+        <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+          <AlertDialogContent className="rounded-2xl">
+            <AlertDialogHeader>
+              <AlertDialogTitle>Delete this post?</AlertDialogTitle>
+              <AlertDialogDescription>
+                This permanently removes your post, its comments, and all
+                attached images. This action cannot be undone.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel className="rounded-xl">
+                Cancel
+              </AlertDialogCancel>
+              <AlertDialogAction
+                variant="destructive"
+                onClick={() => {
+                  void deletePost(post.id);
+                  setDeleteOpen(false);
+                }}
+                className="rounded-xl bg-destructive text-white hover:bg-destructive/90"
+              >
+                Delete Post
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
     </>
   );
-}
+});

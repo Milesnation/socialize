@@ -7,6 +7,7 @@ import React, {
   useState,
   useSyncExternalStore,
 } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -44,15 +45,19 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { MessageBubble } from "@/components/messages/message-bubble";
 import { VoiceNoteRecorder } from "@/components/messages/voice-note-recorder";
-import {
-  ImageCropDialog,
-  POST_ASPECT_PRESETS,
-} from "@/components/ui/image-crop-dialog";
+import { POST_ASPECT_PRESETS } from "@/lib/crop-presets";
 import { useSocialStore } from "@/components/providers/social-store";
 import { useMessengerStore } from "@/components/providers/messenger-store";
+import { useNow } from "@/lib/hooks/use-now";
 import { formatPostTimestamp } from "@/lib/format";
 import { uploadFileToNeonStorage } from "@/lib/upload-client";
 import { cn } from "@/lib/utils";
+
+const ImageCropDialog = dynamic(
+  () =>
+    import("@/components/ui/image-crop-dialog").then((m) => m.ImageCropDialog),
+  { ssr: false }
+);
 
 function subscribeDesktopBreakpoint(callback: () => void) {
   if (typeof window === "undefined") return () => {};
@@ -80,8 +85,9 @@ function getDocumentVisibleSnapshot() {
 }
 
 export function MessengerWorkspace() {
-  const { currentUser, users, isAuthenticated, nowMs, openAuthModal } =
+  const { currentUser, users, isAuthenticated, openAuthModal } =
     useSocialStore();
+  const nowMs = useNow(60_000);
   const {
     conversations,
     activeConversationId,
@@ -89,6 +95,7 @@ export function MessengerWorkspace() {
     requestsCount,
     getMessagesForConversation,
     getLastMessageForConversation,
+    loadConversationMessages,
     openConversationWithUser,
     markConversationRead,
     acceptMessageRequest,
@@ -117,6 +124,12 @@ export function MessengerWorkspace() {
     () => conversations.find((c) => c.id === activeConversationId) ?? null,
     [activeConversationId, conversations]
   );
+
+  // Load full message history on demand when opening a conversation
+  useEffect(() => {
+    if (!activeConversationId || !isAuthenticated) return;
+    void loadConversationMessages(activeConversationId);
+  }, [activeConversationId, isAuthenticated, loadConversationMessages]);
 
   const threadMessages = useMemo(
     () =>
@@ -830,19 +843,21 @@ export function MessengerWorkspace() {
         </DialogContent>
       </Dialog>
 
-      <ImageCropDialog
-        file={pendingPhotoFile}
-        open={Boolean(pendingPhotoFile)}
-        onOpenChange={(next) => {
-          if (!next) setPendingPhotoFile(null);
-        }}
-        title="Resize & Frame Photo"
-        description="Zoom and drag to choose the exact visible area before sending."
-        confirmLabel="Use Photo"
-        presets={POST_ASPECT_PRESETS}
-        defaultPresetId="original"
-        onConfirm={handlePhotoCropConfirm}
-      />
+      {pendingPhotoFile && (
+        <ImageCropDialog
+          file={pendingPhotoFile}
+          open={Boolean(pendingPhotoFile)}
+          onOpenChange={(next) => {
+            if (!next) setPendingPhotoFile(null);
+          }}
+          title="Resize & Frame Photo"
+          description="Zoom and drag to choose the exact visible area before sending."
+          confirmLabel="Use Photo"
+          presets={POST_ASPECT_PRESETS}
+          defaultPresetId="original"
+          onConfirm={handlePhotoCropConfirm}
+        />
+      )}
     </>
   );
 }

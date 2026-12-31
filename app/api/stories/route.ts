@@ -1,14 +1,33 @@
 import { revalidateTag } from "next/cache";
-import { NextResponse } from "next/server";
+import { connection, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
+import { loadActiveStories } from "@/lib/queries/entities";
 import {
   isOwnedStorageKey,
   isSafeMediaUrl,
   readJsonBody,
 } from "@/lib/security";
 import { resolveStoredMediaUrl } from "@/lib/storage";
+
+export async function GET() {
+  await connection();
+  try {
+    const viewer = await getSessionUser();
+    const stories = await loadActiveStories(viewer?.id ?? null);
+    return NextResponse.json(
+      { stories },
+      { headers: { "Cache-Control": "private, no-store" } }
+    );
+  } catch (err) {
+    console.error("[GET /api/stories]", err);
+    return NextResponse.json(
+      { error: "Failed to load stories." },
+      { status: 500 }
+    );
+  }
+}
 
 const STORY_TTL_MS = 24 * 60 * 60 * 1000;
 

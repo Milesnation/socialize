@@ -63,35 +63,44 @@ export function ProfileConnectionsDialog({
 
   useEffect(() => {
     if (!open) return;
+    let cancelled = false;
     const controller = new AbortController();
 
-    fetch(
-      `/api/profiles/${encodeURIComponent(
-        profile.username
-      )}/connections?type=${activeTab}&limit=10`,
-      {
-        cache: "no-store",
-        credentials: "same-origin",
-        signal: controller.signal,
-      }
-    )
-      .then(async (res) => {
-        const json = (await res.json().catch(() => ({}))) as ConnectionsResponse & {
-          error?: string;
-        };
+    async function loadConnections() {
+      try {
+        const res = await fetch(
+          `/api/profiles/${encodeURIComponent(
+            profile.username
+          )}/connections?type=${activeTab}&limit=10`,
+          {
+            cache: "no-store",
+            credentials: "same-origin",
+            signal: controller.signal,
+          }
+        );
+        if (cancelled) return;
         if (!res.ok) {
-          throw new Error(json.error || "Could not load connections.");
+          const errJson = (await res.json().catch(() => ({}))) as {
+            error?: string;
+          };
+          throw new Error(errJson.error || "Could not load connections.");
         }
+        const json = (await res.json()) as ConnectionsResponse;
+        if (cancelled) return;
         setFetchState({ key: requestKey, data: json, error: null });
-      })
-      .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
+      } catch (err: unknown) {
+        if (cancelled) return;
         const message =
           err instanceof Error ? err.message : "Could not load connections.";
         setFetchState({ key: requestKey, data: null, error: message });
-      });
+      }
+    }
 
-    return () => controller.abort();
+    void loadConnections();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
   }, [open, profile.username, activeTab, requestKey]);
 
   const storeUserMap = new Map(storeUsers.map((u) => [u.id, u]));

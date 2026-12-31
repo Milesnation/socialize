@@ -29,6 +29,15 @@ function parseUtcMs(value: string | Date | null | undefined): number {
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 
+async function readErrorMessage(res: Response, fallback: string): Promise<string> {
+  try {
+    const body = (await res.json()) as { error?: string };
+    return body.error || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export interface RealtimeCallSnapshotRow {
   id: string;
   conversation_id: string;
@@ -63,6 +72,11 @@ interface MessengerStoreValue {
   getLastMessageForConversation: (
     conversationId: string
   ) => MessageDTO | undefined;
+  loadConversationMessages: (
+    conversationId: string,
+    options?: { force?: boolean }
+  ) => Promise<void>;
+  refreshConversationsAndMessages: (conversationId?: string) => Promise<void>;
   openConversationWithUser: (userId: string) => Promise<string | null>;
   markConversationRead: (conversationId: string) => void;
   acceptMessageRequest: (conversationId: string) => Promise<void>;
@@ -110,7 +124,6 @@ export function MessengerStoreProvider({
     messages,
     setMessages,
     requireAuth,
-    refreshBootstrap,
   } = useSocialStore();
 
   const [selectedConversationId, setActiveConversationId] = useState<
@@ -127,10 +140,20 @@ export function MessengerStoreProvider({
   const activeCallRef = useRef<ActiveCallState | null>(null);
   const callStatusByIdRef = useRef<Map<string, string>>(new Map());
   const hasInitialCallSnapshotRef = useRef(false);
+  const loadedConversationsRef = useRef<Set<string>>(new Set());
+  const loadingConversationsRef = useRef<Set<string>>(new Set());
+  const conversationsRef = useRef(conversations);
+  const currentUserRef = useRef(currentUser);
 
   useEffect(() => {
     activeCallRef.current = activeCall;
   }, [activeCall]);
+  useEffect(() => {
+    conversationsRef.current = conversations;
+  }, [conversations]);
+  useEffect(() => {
+    currentUserRef.current = currentUser;
+  }, [currentUser]);
 
   const activeConversationId = useMemo(() => {
     if (
@@ -150,6 +173,22 @@ export function MessengerStoreProvider({
     };
   }, []);
 
+  // Pre-group and sort messages once per messages update (O(1) per conversation)
+  const messagesByConversationMap = useMemo(() => {
+    const map = new Map<string, MessageDTO[]>();
+    for (const m of messages) {
+      const list = map.get(m.conversationId);
+      if (list) list.push(m);
+      else map.set(m.conversationId, [m]);
+    }
+    for (const list of map.values()) {
+      list.sort(
+        (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)
+      );
+    }
+    return map;
+  }, [messages]);
+
   const totalUnreadMessages = useMemo(() => {
     if (!currentUser) return 0;
     return conversations.reduce((sum, c) => sum + c.unreadCount, 0);
@@ -162,22 +201,114 @@ export function MessengerStoreProvider({
 
   const getMessagesForConversation = useCallback(
     (conversationId: string) =>
-      messages
-        .filter((m) => m.conversationId === conversationId)
-        .sort(
-          (a, b) =>
-            new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-        ),
-    [messages]
+      messagesByConversationMap.get(conversationId) ?? [],
+    [messagesByConversationMap]
   );
 
   const getLastMessageForConversation = useCallback(
     (conversationId: string) => {
-      const list = messages.filter((m) => m.conversationId === conversationId);
-      if (!list.length) return undefined;
+      const list = messagesByConversationMap.get(conversationId);
+      if (!list || list.length === 0) return undefined;
       return list[list.length - 1];
     },
-    [messages]
+    [messagesByConversationMap]
+  );
+
+  const loadConversationMessages = useCallback(
+    async (conversationId: string, options?: { force?: boolean }) => {
+      if (!currentUserRef.current) return;
+      if (
+        !options?.force &&
+        (loadedConversationsRef.current.has(conversationId) ||
+          loadingConversationsRef.current.has(conversationId))
+      ) {
+        return;
+      }
+      loadingConversationsRef.current.add(conversationId);
+      try {
+        const res = await fetch(
+          `/api/messages?conversationId=${encodeURIComponent(conversationId)}`,
+          { cache: "no-store", credentials: "same-origin" }
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as { messages?: MessageDTO[] };
+        if (Array.isArray(data.messages)) {
+          loadedConversationsRef.current.add(conversationId);
+          setMessages((prev) => [
+            ...prev.filter((m) => m.conversationId !== conversationId),
+            ...data.messages!,
+          ]);
+        }
+      } catch {
+        // ignore transient network errors
+      } finally {
+        loadingConversationsRef.current.delete(conversationId);
+      }
+    },
+    [setMessages]
+  );
+
+  const refreshConversationsAndMessages = useCallback(
+    async (conversationId?: string) => {
+      if (!currentUserRef.current) return;
+      try {
+        const [convRes, threadRes] = await Promise.all([
+          fetch("/api/messages", {
+            cache: "no-store",
+            credentials: "same-origin",
+          }),
+          conversationId
+            ? fetch(
+                `/api/messages?conversationId=${encodeURIComponent(
+                  conversationId
+                )}`,
+                { cache: "no-store", credentials: "same-origin" }
+              )
+            : Promise.resolve(null),
+        ]);
+
+        if (convRes.ok) {
+          const convData = (await convRes.json()) as {
+            conversations?: ConversationDTO[];
+            messages?: MessageDTO[];
+          };
+          if (Array.isArray(convData.conversations)) {
+            setConversations((prev) => {
+              const prevTyping = new Map(prev.map((c) => [c.id, c.isTyping]));
+              return convData.conversations!.map((c) => ({
+                ...c,
+                isTyping: c.isTyping || Boolean(prevTyping.get(c.id)),
+              }));
+            });
+          }
+          if (Array.isArray(convData.messages) && convData.messages.length > 0) {
+            setMessages((prev) => {
+              const byId = new Map(prev.map((m) => [m.id, m]));
+              for (const m of convData.messages!) {
+                byId.set(m.id, m);
+              }
+              return Array.from(byId.values());
+            });
+          }
+        }
+
+        if (threadRes && threadRes.ok && conversationId) {
+          const threadData = (await threadRes.json()) as {
+            messages?: MessageDTO[];
+          };
+          if (Array.isArray(threadData.messages)) {
+            loadedConversationsRef.current.add(conversationId);
+            setMessages((prev) => [
+              ...prev.filter((m) => m.conversationId !== conversationId),
+              ...threadData.messages!,
+            ]);
+          }
+        }
+      } catch {
+        // ignore transient network errors
+      }
+    },
+    [setConversations, setMessages]
   );
 
   const markConversationRead = useCallback(
@@ -206,7 +337,9 @@ export function MessengerStoreProvider({
     ) {
       return;
     }
-    lastTypingSentRef.current = isTyping ? { convId: conversationId, at: now } : null;
+    lastTypingSentRef.current = isTyping
+      ? { convId: conversationId, at: now }
+      : null;
 
     void fetch("/api/messages", {
       method: "POST",
@@ -256,12 +389,13 @@ export function MessengerStoreProvider({
 
   const syncRealtimeCalls = useCallback(
     (rows: readonly RealtimeCallSnapshotRow[]) => {
-      if (!currentUser) return;
+      const me = currentUserRef.current;
+      if (!me) return;
 
       const isInitial = !hasInitialCallSnapshotRef.current;
       hasInitialCallSnapshotRef.current = true;
 
-      let shouldRefreshBootstrap = false;
+      let endedConversationId: string | undefined;
       for (const row of rows) {
         const prevStatus = callStatusByIdRef.current.get(row.id);
         if (
@@ -271,14 +405,14 @@ export function MessengerStoreProvider({
             row.status === "DECLINED" ||
             row.status === "MISSED")
         ) {
-          shouldRefreshBootstrap = true;
+          endedConversationId = row.conversation_id;
         }
         callStatusByIdRef.current.set(row.id, row.status);
       }
 
       const current = activeCallRef.current;
 
-      // 1. Check if our currently active/ringing call was updated remotely (answered or ended!)
+      // 1. Check if our currently active/ringing call was updated remotely
       if (current && !current.callId.startsWith("call_sim_")) {
         const match = rows.find((r) => r.id === current.callId);
         if (match) {
@@ -295,7 +429,7 @@ export function MessengerStoreProvider({
                 : "Call ended"
             );
             setActiveCall(null);
-            void refreshBootstrap();
+            void refreshConversationsAndMessages(current.conversationId);
             return;
           }
           if (match.status === "ACTIVE" && current.phase !== "active") {
@@ -311,8 +445,8 @@ export function MessengerStoreProvider({
             );
           }
         }
-        if (shouldRefreshBootstrap) {
-          void refreshBootstrap();
+        if (endedConversationId) {
+          void refreshConversationsAndMessages(endedConversationId);
         }
         return;
       }
@@ -320,7 +454,7 @@ export function MessengerStoreProvider({
       // 2. Otherwise check for any fresh incoming RINGING call addressed to currentUser
       const now = Date.now();
       const incoming = rows.find((r) => {
-        if (r.callee_id !== currentUser.id) return false;
+        if (r.callee_id !== me.id) return false;
         if (r.status !== "RINGING") return false;
         if (dismissedCallIdsRef.current.has(r.id)) return false;
         const startedMs = parseUtcMs(r.started_at);
@@ -348,29 +482,34 @@ export function MessengerStoreProvider({
         });
       }
 
-      if (shouldRefreshBootstrap) {
-        void refreshBootstrap();
+      if (endedConversationId) {
+        void refreshConversationsAndMessages(endedConversationId);
       }
     },
-    [currentUser, refreshBootstrap]
+    [refreshConversationsAndMessages]
   );
 
   const openConversationWithUser = useCallback(
     async (targetUserId: string): Promise<string | null> => {
-      if (!requireAuth("send a direct message") || !currentUser) return null;
-      if (targetUserId === currentUser.id) return null;
+      const me = currentUserRef.current;
+      if (!requireAuth("send a direct message") || !me) return null;
+      if (targetUserId === me.id) return null;
 
       const res = await fetch("/api/messages", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "open", targetUserId }),
       });
+      if (!res.ok) {
+        const msg = await readErrorMessage(res, "Could not open conversation.");
+        toast.error(msg);
+        return null;
+      }
       const data = (await res.json().catch(() => ({}))) as {
         conversation?: ConversationDTO;
-        error?: string;
       };
-      if (!res.ok || !data.conversation) {
-        toast.error(data.error || "Could not open conversation.");
+      if (!data.conversation) {
+        toast.error("Could not open conversation.");
         return null;
       }
 
@@ -380,9 +519,10 @@ export function MessengerStoreProvider({
       );
       setActiveConversationId(conv.id);
       markConversationRead(conv.id);
+      void loadConversationMessages(conv.id);
       return conv.id;
     },
-    [currentUser, markConversationRead, requireAuth, setConversations]
+    [loadConversationMessages, markConversationRead, requireAuth, setConversations]
   );
 
   const acceptMessageRequest = useCallback(
@@ -421,16 +561,15 @@ export function MessengerStoreProvider({
         toast.error("Could not decline request.");
         return;
       }
+      loadedConversationsRef.current.delete(conversationId);
       setConversations((prev) => prev.filter((c) => c.id !== conversationId));
       setMessages((prev) =>
         prev.filter((m) => m.conversationId !== conversationId)
       );
-      if (activeConversationId === conversationId) {
-        setActiveConversationId(null);
-      }
+      setActiveConversationId((prev) => (prev === conversationId ? null : prev));
       toast.info("Message request removed.");
     },
-    [activeConversationId, setConversations, setMessages]
+    [setConversations, setMessages]
   );
 
   const sendTextMessage = useCallback(
@@ -440,7 +579,7 @@ export function MessengerStoreProvider({
       imageUrl?: string | null,
       imageKey?: string | null
     ) => {
-      if (!requireAuth("send a message") || !currentUser) return;
+      if (!requireAuth("send a message") || !currentUserRef.current) return;
       const trimmed = text.trim();
       if (!trimmed && !imageUrl) return;
 
@@ -458,12 +597,16 @@ export function MessengerStoreProvider({
           mediaKey: imageKey ?? null,
         }),
       });
+      if (!res.ok) {
+        const msg = await readErrorMessage(res, "Could not send message.");
+        toast.error(msg);
+        return;
+      }
       const data = (await res.json().catch(() => ({}))) as {
         message?: MessageDTO;
-        error?: string;
       };
-      if (!res.ok || !data.message) {
-        toast.error(data.error || "Could not send message.");
+      if (!data.message) {
+        toast.error("Could not send message.");
         return;
       }
       const created = data.message;
@@ -478,7 +621,7 @@ export function MessengerStoreProvider({
         )
       );
     },
-    [currentUser, requireAuth, setConversations, setMessages]
+    [requireAuth, setConversations, setMessages]
   );
 
   const sendVoiceNote = useCallback(
@@ -489,7 +632,7 @@ export function MessengerStoreProvider({
       audioUrl?: string | null,
       audioKey?: string | null
     ) => {
-      if (!requireAuth("send a voice note") || !currentUser) return;
+      if (!requireAuth("send a voice note") || !currentUserRef.current) return;
 
       const res = await fetch("/api/messages", {
         method: "POST",
@@ -504,12 +647,16 @@ export function MessengerStoreProvider({
           audioWaveform: waveform,
         }),
       });
+      if (!res.ok) {
+        const msg = await readErrorMessage(res, "Could not send voice note.");
+        toast.error(msg);
+        return;
+      }
       const data = (await res.json().catch(() => ({}))) as {
         message?: MessageDTO;
-        error?: string;
       };
-      if (!res.ok || !data.message) {
-        toast.error(data.error || "Could not send voice note.");
+      if (!data.message) {
+        toast.error("Could not send voice note.");
         return;
       }
       const created = data.message;
@@ -525,12 +672,13 @@ export function MessengerStoreProvider({
       );
       toast.success("Voice note sent!");
     },
-    [currentUser, requireAuth, setConversations, setMessages]
+    [requireAuth, setConversations, setMessages]
   );
 
   const toggleMessageReaction = useCallback(
     async (messageId: string, emoji: string) => {
-      if (!requireAuth("react to messages") || !currentUser) return;
+      const me = currentUserRef.current;
+      if (!requireAuth("react to messages") || !me) return;
 
       setMessages((prev) =>
         prev.map((msg) => {
@@ -539,16 +687,13 @@ export function MessengerStoreProvider({
           if (!existing) {
             return {
               ...msg,
-              reactions: [
-                ...msg.reactions,
-                { emoji, userIds: [currentUser.id] },
-              ],
+              reactions: [...msg.reactions, { emoji, userIds: [me.id] }],
             };
           }
-          const hasReacted = existing.userIds.includes(currentUser.id);
+          const hasReacted = existing.userIds.includes(me.id);
           const nextUserIds = hasReacted
-            ? existing.userIds.filter((id) => id !== currentUser.id)
-            : [...existing.userIds, currentUser.id];
+            ? existing.userIds.filter((id) => id !== me.id)
+            : [...existing.userIds, me.id];
           return {
             ...msg,
             reactions: nextUserIds.length
@@ -566,17 +711,17 @@ export function MessengerStoreProvider({
         body: JSON.stringify({ action: "react", messageId, emoji }),
       });
       if (!res.ok) {
-        void refreshBootstrap();
+        void refreshConversationsAndMessages();
       }
     },
-    [currentUser, refreshBootstrap, requireAuth, setMessages]
+    [refreshConversationsAndMessages, requireAuth, setMessages]
   );
 
   const startCall = useCallback(
     async (conversationId: string, type: CallType) => {
-      if (!requireAuth("start a call") || !currentUser) return;
-      if (startingCallRef.current || activeCall) return;
-      const conv = conversations.find((c) => c.id === conversationId);
+      if (!requireAuth("start a call") || !currentUserRef.current) return;
+      if (startingCallRef.current || activeCallRef.current) return;
+      const conv = conversationsRef.current.find((c) => c.id === conversationId);
       if (!conv) return;
       if (conv.status !== "ACCEPTED") {
         toast.error("Accept this message request before starting a call.");
@@ -590,6 +735,11 @@ export function MessengerStoreProvider({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ conversationId, type }),
         });
+        if (!res.ok) {
+          const msg = await readErrorMessage(res, "Could not start call.");
+          toast.error(msg);
+          return;
+        }
         const data = (await res.json().catch(() => ({}))) as {
           call?: {
             id: string;
@@ -609,11 +759,10 @@ export function MessengerStoreProvider({
             token: string;
             uid: string;
           };
-          error?: string;
         };
 
-        if (!res.ok || !data.call || !data.agora) {
-          toast.error(data.error || "Could not start call.");
+        if (!data.call || !data.agora) {
+          toast.error("Could not start call.");
           return;
         }
 
@@ -638,13 +787,13 @@ export function MessengerStoreProvider({
         startingCallRef.current = false;
       }
     },
-    [activeCall, conversations, currentUser, requireAuth]
+    [requireAuth]
   );
 
   const simulateIncomingCall = useCallback(
     (conversationId: string, type: CallType) => {
-      if (!currentUser) return;
-      const conv = conversations.find((c) => c.id === conversationId);
+      if (!currentUserRef.current) return;
+      const conv = conversationsRef.current.find((c) => c.id === conversationId);
       if (!conv) return;
       setActiveCall({
         callId: `call_sim_${Date.now()}`,
@@ -665,23 +814,30 @@ export function MessengerStoreProvider({
         minimized: false,
       });
     },
-    [conversations, currentUser]
+    []
   );
 
   const acceptIncomingCall = useCallback(async () => {
-    if (!activeCall) return;
-    if (activeCall.callId.startsWith("call_sim_")) {
+    const call = activeCallRef.current;
+    if (!call) return;
+    if (call.callId.startsWith("call_sim_")) {
       setActiveCall((prev) =>
         prev ? { ...prev, phase: "active", startedAtMs: Date.now() } : null
       );
       return;
     }
 
-    const res = await fetch(`/api/calls/${activeCall.callId}`, {
+    const res = await fetch(`/api/calls/${call.callId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "accept" }),
     });
+    if (!res.ok) {
+      const msg = await readErrorMessage(res, "Call is no longer available.");
+      toast.error(msg);
+      setActiveCall(null);
+      return;
+    }
     const data = (await res.json().catch(() => ({}))) as {
       agora?: {
         appId: string;
@@ -689,11 +845,10 @@ export function MessengerStoreProvider({
         token: string;
         uid: string;
       };
-      error?: string;
     };
 
-    if (!res.ok || !data.agora) {
-      toast.error(data.error || "Call is no longer available.");
+    if (!data.agora) {
+      toast.error("Call is no longer available.");
       setActiveCall(null);
       return;
     }
@@ -711,11 +866,11 @@ export function MessengerStoreProvider({
           }
         : null
     );
-  }, [activeCall]);
+  }, []);
 
   const declineIncomingCall = useCallback(async () => {
-    if (!activeCall) return;
-    const call = activeCall;
+    const call = activeCallRef.current;
+    if (!call) return;
     dismissedCallIdsRef.current.add(call.callId);
     setActiveCall(null);
 
@@ -725,14 +880,14 @@ export function MessengerStoreProvider({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "decline" }),
       }).catch(() => undefined);
-      await refreshBootstrap();
+      await refreshConversationsAndMessages(call.conversationId);
     }
     toast.info(`Declined ${call.type.toLowerCase()} call from ${call.peer.name}`);
-  }, [activeCall, refreshBootstrap]);
+  }, [refreshConversationsAndMessages]);
 
   const endActiveCall = useCallback(async () => {
-    if (!activeCall) return;
-    const call = activeCall;
+    const call = activeCallRef.current;
+    if (!call) return;
     dismissedCallIdsRef.current.add(call.callId);
     setActiveCall(null);
 
@@ -742,15 +897,19 @@ export function MessengerStoreProvider({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "end" }),
       }).catch(() => undefined);
-      await refreshBootstrap();
+      await refreshConversationsAndMessages(call.conversationId);
     }
     toast.info(`${call.type === "VIDEO" ? "Video" : "Audio"} call ended`);
-  }, [activeCall, refreshBootstrap]);
+  }, [refreshConversationsAndMessages]);
 
   const markCallConnected = useCallback(() => {
     setActiveCall((prev) =>
       prev && prev.phase !== "active"
-        ? { ...prev, phase: "active", startedAtMs: prev.startedAtMs ?? Date.now() }
+        ? {
+            ...prev,
+            phase: "active",
+            startedAtMs: prev.startedAtMs ?? Date.now(),
+          }
         : prev
     );
   }, []);
@@ -777,37 +936,73 @@ export function MessengerStoreProvider({
     setActiveCall((prev) => (prev ? { ...prev, minimized } : null));
   }, []);
 
-  const value: MessengerStoreValue = {
-    conversations,
-    messages,
-    activeConversationId,
-    setActiveConversationId,
-    totalUnreadMessages,
-    requestsCount,
-    activeCall,
-    getMessagesForConversation,
-    getLastMessageForConversation,
-    openConversationWithUser,
-    markConversationRead,
-    acceptMessageRequest,
-    declineMessageRequest,
-    sendTextMessage,
-    sendVoiceNote,
-    toggleMessageReaction,
-    notifyTyping,
-    syncRealtimeCalls,
-    syncRealtimeTyping,
-    startCall,
-    simulateIncomingCall,
-    acceptIncomingCall,
-    declineIncomingCall,
-    endActiveCall,
-    markCallConnected,
-    toggleCallMic,
-    toggleCallCamera,
-    toggleCallSpeaker,
-    setCallMinimized,
-  };
+  const value = useMemo<MessengerStoreValue>(
+    () => ({
+      conversations,
+      messages,
+      activeConversationId,
+      setActiveConversationId,
+      totalUnreadMessages,
+      requestsCount,
+      activeCall,
+      getMessagesForConversation,
+      getLastMessageForConversation,
+      loadConversationMessages,
+      refreshConversationsAndMessages,
+      openConversationWithUser,
+      markConversationRead,
+      acceptMessageRequest,
+      declineMessageRequest,
+      sendTextMessage,
+      sendVoiceNote,
+      toggleMessageReaction,
+      notifyTyping,
+      syncRealtimeCalls,
+      syncRealtimeTyping,
+      startCall,
+      simulateIncomingCall,
+      acceptIncomingCall,
+      declineIncomingCall,
+      endActiveCall,
+      markCallConnected,
+      toggleCallMic,
+      toggleCallCamera,
+      toggleCallSpeaker,
+      setCallMinimized,
+    }),
+    [
+      conversations,
+      messages,
+      activeConversationId,
+      totalUnreadMessages,
+      requestsCount,
+      activeCall,
+      getMessagesForConversation,
+      getLastMessageForConversation,
+      loadConversationMessages,
+      refreshConversationsAndMessages,
+      openConversationWithUser,
+      markConversationRead,
+      acceptMessageRequest,
+      declineMessageRequest,
+      sendTextMessage,
+      sendVoiceNote,
+      toggleMessageReaction,
+      notifyTyping,
+      syncRealtimeCalls,
+      syncRealtimeTyping,
+      startCall,
+      simulateIncomingCall,
+      acceptIncomingCall,
+      declineIncomingCall,
+      endActiveCall,
+      markCallConnected,
+      toggleCallMic,
+      toggleCallCamera,
+      toggleCallSpeaker,
+      setCallMinimized,
+    ]
+  );
 
   return (
     <MessengerStoreContext.Provider value={value}>

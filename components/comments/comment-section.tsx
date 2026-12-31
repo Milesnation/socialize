@@ -25,6 +25,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useSocialStore } from "@/components/providers/social-store";
+import { useNow } from "@/lib/hooks/use-now";
 import {
   formatRemainingEditTime,
   getRemainingEditMs,
@@ -48,12 +49,12 @@ function CommentItem({
   onStartReply: (target: CommentDTO) => void;
 }) {
   const {
-    nowMs,
     currentUser,
     updateComment,
     deleteComment,
     toggleCommentReaction,
   } = useSocialStore();
+  const nowMs = useNow(60_000);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(comment.content);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -272,40 +273,51 @@ function CommentItem({
         </div>
       </div>
 
-      <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
-        <AlertDialogContent className="rounded-2xl">
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete this comment?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {isReply
-                ? "Your reply will be permanently removed."
-                : "Your comment and any replies under it will be permanently removed."}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel className="rounded-xl">Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() => {
-                void deleteComment(comment.id);
-                setDeleteOpen(false);
-              }}
-              className="rounded-xl bg-destructive text-white hover:bg-destructive/90"
-            >
-              Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {deleteOpen && (
+        <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+          <AlertDialogContent className="rounded-2xl">
+            <AlertDialogHeader>
+              <AlertDialogTitle>Delete this comment?</AlertDialogTitle>
+              <AlertDialogDescription>
+                {isReply
+                  ? "Your reply will be permanently removed."
+                  : "Your comment and any replies under it will be permanently removed."}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel className="rounded-xl">
+                Cancel
+              </AlertDialogCancel>
+              <AlertDialogAction
+                variant="destructive"
+                onClick={() => {
+                  void deleteComment(comment.id);
+                  setDeleteOpen(false);
+                }}
+                className="rounded-xl bg-destructive text-white hover:bg-destructive/90"
+              >
+                Delete
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
     </>
   );
 }
 
-export function CommentSection({ postId }: { postId: string }) {
+export function CommentSection({
+  postId,
+  initialComments,
+}: {
+  postId: string;
+  initialComments?: CommentDTO[];
+}) {
   const {
     currentUser,
     isAuthenticated,
     getCommentsForPost,
+    replacePostComments,
     addComment,
     requireAuth,
   } = useSocialStore();
@@ -330,7 +342,31 @@ export function CommentSection({ postId }: { postId: string }) {
     return hash.startsWith("#comment-") ? hash.replace("#comment-", "") : null;
   });
 
-  const postComments = getCommentsForPost(postId);
+  // Load comments on demand when navigated to without SSR initialComments
+  useEffect(() => {
+    if (initialComments !== undefined) return;
+    const controller = new AbortController();
+    fetch(`/api/posts/${encodeURIComponent(postId)}/comments`, {
+      cache: "no-store",
+      credentials: "same-origin",
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (!res.ok || controller.signal.aborted) return;
+        const data = (await res.json()) as { comments?: CommentDTO[] };
+        if (Array.isArray(data.comments) && !controller.signal.aborted) {
+          replacePostComments(postId, data.comments);
+        }
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [initialComments, postId, replacePostComments]);
+
+  const storeComments = getCommentsForPost(postId);
+  const postComments = useMemo(
+    () => (storeComments.length > 0 ? storeComments : (initialComments ?? [])),
+    [initialComments, storeComments]
+  );
 
   const { topLevelComments, repliesByParent } = useMemo(() => {
     const byId = new Set(postComments.map((c) => c.id));
@@ -403,12 +439,11 @@ export function CommentSection({ postId }: { postId: string }) {
         submittedTargetId
       );
       if (created && activeReplySessionIdRef.current === submittedSessionId) {
+        activeReplySessionIdRef.current = null;
         setReplyDraft((prev) => (prev === submittedDraft ? "" : prev));
-        setReplyingTo((prev) => {
-          if (prev?.sessionId !== submittedSessionId) return prev;
-          activeReplySessionIdRef.current = null;
-          return null;
-        });
+        setReplyingTo((prev) =>
+          prev?.sessionId === submittedSessionId ? null : prev
+        );
       }
     } finally {
       setSubmittingSessionId((prev) =>

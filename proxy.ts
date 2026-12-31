@@ -9,6 +9,7 @@ export default auth.middleware({
     "/search",
     "/api/bootstrap",
     "/api/posts",
+    "/api/stories",
     "/api/search",
     "/api/profiles",
     "/api/users/suggested",

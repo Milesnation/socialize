@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { Globe, RefreshCw, Users } from "lucide-react";
-import { PostComposer } from "@/components/posts/post-composer";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import { Globe, Loader2, RefreshCw, Users } from "lucide-react";
 import { PostCard } from "@/components/posts/post-card";
 import { MobileSuggestedStrip } from "@/components/posts/mobile-suggested-strip";
 import { StoriesTray } from "@/components/stories/stories-tray";
@@ -12,9 +12,20 @@ import { useSocialStore } from "@/components/providers/social-store";
 import type { FeedTab } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
+const PostComposer = dynamic(
+  () => import("@/components/posts/post-composer").then((m) => m.PostComposer),
+  {
+    ssr: false,
+    loading: () => <Skeleton className="h-32 w-full rounded-2xl" />,
+  }
+);
+
 export function FeedStream() {
   const {
     posts,
+    nextPostsCursor,
+    loadingMorePosts,
+    loadMorePosts,
     users,
     currentUser,
     isAuthenticated,
@@ -24,6 +35,7 @@ export function FeedStream() {
     openAuthModal,
   } = useSocialStore();
   const [activeTab, setActiveTab] = useState<FeedTab>("global");
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
 
   const followingIds = useMemo(
     () => new Set(users.filter((u) => u.isFollowing).map((u) => u.id)),
@@ -41,6 +53,23 @@ export function FeedStream() {
         (post.repostedBy && followingIds.has(post.repostedBy.id))
     );
   }, [activeTab, currentUser, followingIds, isAuthenticated, posts]);
+
+  // Infinite scroll trigger using IntersectionObserver
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el || !nextPostsCursor || loadingMorePosts) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          void loadMorePosts();
+        }
+      },
+      { rootMargin: "400px 0px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [loadMorePosts, loadingMorePosts, nextPostsCursor]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -179,12 +208,40 @@ export function FeedStream() {
         <div className="flex flex-col gap-4">
           {visiblePosts.map((post, idx) => (
             <React.Fragment key={post.id}>
-              <PostCard post={post} priority={idx < 2} />
+              <PostCard
+                post={post}
+                priority={idx < 2}
+                deferRender={idx >= 2}
+              />
               {(idx + 1) % 10 === 0 && (
-                <MobileSuggestedStrip slotIndex={Math.floor((idx + 1) / 10) - 1} />
+                <MobileSuggestedStrip
+                  slotIndex={Math.floor((idx + 1) / 10) - 1}
+                />
               )}
             </React.Fragment>
           ))}
+
+          {nextPostsCursor && (
+            <div ref={sentinelRef} className="flex justify-center py-4">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={loadingMorePosts}
+                onClick={() => void loadMorePosts()}
+                className="rounded-full px-5 text-xs font-semibold"
+              >
+                {loadingMorePosts ? (
+                  <>
+                    <Loader2 className="size-3.5 animate-spin" />
+                    Loading more posts…
+                  </>
+                ) : (
+                  "Load more posts"
+                )}
+              </Button>
+            </div>
+          )}
         </div>
       ) : (
         <div className="surface-card flex flex-col items-center justify-center px-6 py-14 text-center">

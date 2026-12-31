@@ -133,6 +133,7 @@ export function AgoraCallEngine({
 
         client.on("user-published", async (user, mediaType) => {
           await client.subscribe(user, mediaType);
+          if (cancelled) return;
           remoteUserRef.current = user;
           setRemoteJoined(true);
           setConnectionLabel("Connected");
@@ -174,24 +175,29 @@ export function AgoraCallEngine({
         setConnectionLabel("Connected");
 
         // Subscribe to any remote peer already publishing in the channel
-        for (const existing of client.remoteUsers) {
-          remoteUserRef.current = existing;
-          setRemoteJoined(true);
-          setConnectionLabel("Connected");
-          onRemoteJoinedRef.current?.();
-          if (existing.hasAudio) {
-            await client.subscribe(existing, "audio");
-            existing.audioTrack?.setVolume(speakerMutedRef.current ? 0 : 100);
-            existing.audioTrack?.play();
-          }
-          if (existing.hasVideo) {
-            await client.subscribe(existing, "video");
-            setRemoteHasVideo(true);
-            if (remoteContainerRef.current && existing.videoTrack) {
-              existing.videoTrack.play(remoteContainerRef.current);
+        await Promise.all(
+          client.remoteUsers.map(async (existing) => {
+            if (cancelled) return;
+            remoteUserRef.current = existing;
+            setRemoteJoined(true);
+            setConnectionLabel("Connected");
+            onRemoteJoinedRef.current?.();
+            if (existing.hasAudio) {
+              await client.subscribe(existing, "audio");
+              if (cancelled) return;
+              existing.audioTrack?.setVolume(speakerMutedRef.current ? 0 : 100);
+              existing.audioTrack?.play();
             }
-          }
-        }
+            if (existing.hasVideo) {
+              await client.subscribe(existing, "video");
+              if (cancelled) return;
+              setRemoteHasVideo(true);
+              if (remoteContainerRef.current && existing.videoTrack) {
+                existing.videoTrack.play(remoteContainerRef.current);
+              }
+            }
+          })
+        );
 
         const tracksToPublish: Array<IMicrophoneAudioTrack | ICameraVideoTrack> =
           [];
@@ -309,6 +315,7 @@ export function AgoraCallEngine({
     async function syncCamera() {
       if (localVideoRef.current) {
         await localVideoRef.current.setEnabled(!cameraOff).catch(() => undefined);
+        if (cancelled) return;
         setLocalHasVideo(!cameraOff);
         return;
       }

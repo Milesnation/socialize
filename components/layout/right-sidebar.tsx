@@ -16,6 +16,7 @@ import { UserAvatar } from "@/components/ui/user-avatar";
 import { Button } from "@/components/ui/button";
 import { RightRailMessages } from "@/components/messages/right-rail-messages";
 import { useSocialStore } from "@/components/providers/social-store";
+import { useNow } from "@/lib/hooks/use-now";
 import { formatPostTimestamp } from "@/lib/format";
 import type { NotificationType } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -39,7 +40,6 @@ function NotificationMiniIcon({ type }: { type: NotificationType }) {
 
 export function RightSidebar() {
   const {
-    nowMs,
     suggestedUsers,
     shuffleSuggestedUsers,
     toggleFollow,
@@ -47,6 +47,7 @@ export function RightSidebar() {
     notifications,
     markNotificationRead,
   } = useSocialStore();
+  const nowMs = useNow(60_000);
 
   const recentNotifications = notifications.slice(0, 3);
 

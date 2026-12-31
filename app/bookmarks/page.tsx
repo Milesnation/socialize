@@ -1,15 +1,36 @@
 "use client";
 
-import React from "react";
+import React, { useEffect } from "react";
 import Link from "next/link";
 import { Bookmark, Lock } from "lucide-react";
 import { PostCard } from "@/components/posts/post-card";
 import { buttonVariants } from "@/components/ui/button";
 import { useSocialStore } from "@/components/providers/social-store";
+import type { PostDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export default function BookmarksPage() {
-  const { posts, isAuthenticated } = useSocialStore();
+  const { posts, isAuthenticated, mergePosts } = useSocialStore();
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const controller = new AbortController();
+    fetch("/api/posts?bookmarked=1&limit=50", {
+      cache: "no-store",
+      credentials: "same-origin",
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (!res.ok || controller.signal.aborted) return;
+        const data = (await res.json()) as { posts?: PostDTO[] };
+        if (Array.isArray(data.posts) && !controller.signal.aborted) {
+          mergePosts(data.posts);
+        }
+      })
+      .catch(() => undefined);
+
+    return () => controller.abort();
+  }, [isAuthenticated, mergePosts]);
 
   if (!isAuthenticated) {
     return (
@@ -55,8 +76,8 @@ export default function BookmarksPage() {
 
       {bookmarkedPosts.length > 0 ? (
         <div className="flex flex-col gap-4">
-          {bookmarkedPosts.map((post) => (
-            <PostCard key={post.id} post={post} />
+          {bookmarkedPosts.map((post, idx) => (
+            <PostCard key={post.id} post={post} priority={idx < 2} />
           ))}
         </div>
       ) : (

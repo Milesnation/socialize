@@ -13,6 +13,7 @@ import { UserAvatar } from "@/components/ui/user-avatar";
 import { VoiceNotePlayer } from "@/components/messages/voice-note-player";
 import { useSocialStore } from "@/components/providers/social-store";
 import { useMessengerStore } from "@/components/providers/messenger-store";
+import { useNow } from "@/lib/hooks/use-now";
 import { QUICK_REACTION_EMOJIS } from "@/lib/constants";
 import { formatPostTimestamp } from "@/lib/format";
 import type { MessageDTO } from "@/lib/types";
@@ -38,7 +39,8 @@ export function MessageBubble({
   peerAvatarUrl,
   canCall,
 }: MessageBubbleProps) {
-  const { currentUser, nowMs } = useSocialStore();
+  const { currentUser } = useSocialStore();
+  const nowMs = useNow(60_000);
   const { toggleMessageReaction, startCall } = useMessengerStore();
   const [pickerOpen, setPickerOpen] = useState(false);
 

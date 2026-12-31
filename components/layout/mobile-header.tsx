@@ -52,7 +52,7 @@ export function MobileHeader() {
   // Signed-out mobile view: keep header minimal (logo + sign in only)
   if (!isAuthenticated || !currentUser) {
     return (
-      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border/70 bg-card/95 px-3.5 py-2.5 backdrop-blur-md md:hidden">
+      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border/70 bg-card px-3.5 py-2.5 md:hidden">
         <Link href="/" aria-label="Socialize Home">
           <BrandMark />
         </Link>
@@ -124,7 +124,7 @@ export function MobileHeader() {
   ];
 
   return (
-    <header className="sticky top-0 z-30 border-b border-border/75 bg-card/95 backdrop-blur-md md:hidden">
+    <header className="sticky top-0 z-30 border-b border-border/75 bg-card md:hidden">
       {/* Row 1: Brand logo on left; Create (+), Search & Nav Collapse Menu on right */}
       <div className="flex items-center justify-between px-3.5 pt-2.5 pb-1.5">
         <Link href="/" aria-label="Socialize Home">

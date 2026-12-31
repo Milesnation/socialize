@@ -11,6 +11,7 @@ import {
   type RealtimeCallSnapshotRow,
   type RealtimeTypingSnapshotRow,
 } from "@/components/providers/messenger-store";
+import type { NotificationDTO, PostDTO, StoryDTO } from "@/lib/types";
 
 function useSubscriptionErrorRecovery(
   name: string,
@@ -44,8 +45,14 @@ function FeedSubscription({
   refreshQuery: () => Promise<SealedLiveQuery<Record<string, unknown>>>;
   onRecover: () => void;
 }) {
-  const { refreshBootstrap, setRealtimeStatus } = useSocialStore();
+  const { posts, upsertPost, patchPost, removePost, setRealtimeStatus } =
+    useSocialStore();
   const { status, error, utils } = useLiveQuery(sealedQuery, { refreshQuery });
+  const postsRef = useRef(posts);
+
+  useEffect(() => {
+    postsRef.current = posts;
+  }, [posts]);
 
   useSubscriptionErrorRecovery("feed", status, error, onRecover);
 
@@ -54,12 +61,89 @@ function FeedSubscription({
   }, [setRealtimeStatus, status]);
 
   useEffect(() => {
-    return utils.onUpdate((update) => {
-      if (update.type === "changes") {
-        void refreshBootstrap();
+    const pendingPostIds = new Set<string>();
+    let flushTimer: ReturnType<typeof setTimeout> | null = null;
+    let cancelled = false;
+
+    const flushMissingPosts = async () => {
+      flushTimer = null;
+      const ids = Array.from(pendingPostIds);
+      pendingPostIds.clear();
+      if (ids.length === 0) return;
+
+      // Fetch only the specific new posts (capped to 5 at a time)
+      await Promise.all(
+        ids.slice(0, 5).map(async (id) => {
+          try {
+            const res = await fetch(
+              `/api/posts/${encodeURIComponent(id)}?includeComments=0`,
+              { cache: "no-store", credentials: "same-origin" }
+            );
+            if (!res.ok || cancelled) return;
+            const data = (await res.json()) as { post?: PostDTO };
+            if (data.post && !cancelled) {
+              upsertPost(data.post, { prepend: true });
+            }
+          } catch {
+            // ignore transient network errors
+          }
+        })
+      );
+    };
+
+    const unsubscribe = utils.onUpdate((update) => {
+      if (update.type !== "changes") return;
+
+      const existingIds = new Set(postsRef.current.map((p) => p.id));
+
+      for (const ch of update.changes) {
+        const row = (ch as { row?: Record<string, unknown>; key?: unknown }).row;
+        const id =
+          typeof row?.id === "string"
+            ? row.id
+            : typeof (ch as { key?: unknown }).key === "string"
+            ? ((ch as { key?: string }).key as string)
+            : null;
+        if (!id) continue;
+
+        if (ch.type === "remove") {
+          removePost(id);
+          continue;
+        }
+
+        if (ch.type === "upsert") {
+          if (existingIds.has(id)) {
+            patchPost(id, {
+              content:
+                typeof row?.content === "string" || row?.content === null
+                  ? (row.content as string | null)
+                  : undefined,
+              editedAt:
+                typeof row?.edited_at === "string"
+                  ? row.edited_at
+                  : row?.edited_at === null
+                  ? null
+                  : undefined,
+            });
+          } else {
+            pendingPostIds.add(id);
+          }
+        }
+      }
+
+      if (pendingPostIds.size > 0 && !flushTimer) {
+        flushTimer = setTimeout(() => {
+          void flushMissingPosts();
+        }, 400);
       }
     });
-  }, [refreshBootstrap, utils]);
+
+    return () => {
+      cancelled = true;
+      if (flushTimer) clearTimeout(flushTimer);
+      unsubscribe();
+    };
+  }, [patchPost, removePost, upsertPost, utils]);
 
   return null;
 }
@@ -73,18 +157,71 @@ function StoriesSubscription({
   refreshQuery: () => Promise<SealedLiveQuery<Record<string, unknown>>>;
   onRecover: () => void;
 }) {
-  const { refreshBootstrap } = useSocialStore();
+  const { stories, replaceStories, removeStory } = useSocialStore();
   const { status, error, utils } = useLiveQuery(sealedQuery, { refreshQuery });
+  const storiesRef = useRef(stories);
+
+  useEffect(() => {
+    storiesRef.current = stories;
+  }, [stories]);
 
   useSubscriptionErrorRecovery("stories", status, error, onRecover);
 
   useEffect(() => {
-    return utils.onUpdate((update) => {
-      if (update.type === "changes") {
-        void refreshBootstrap();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let cancelled = false;
+
+    const refreshStories = async () => {
+      timer = null;
+      try {
+        const res = await fetch("/api/stories", {
+          cache: "no-store",
+          credentials: "same-origin",
+        });
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as { stories?: StoryDTO[] };
+        if (Array.isArray(data.stories) && !cancelled) {
+          replaceStories(data.stories);
+        }
+      } catch {
+        // ignore transient errors
+      }
+    };
+
+    const unsubscribe = utils.onUpdate((update) => {
+      if (update.type !== "changes") return;
+
+      const knownIds = new Set(storiesRef.current.map((s) => s.id));
+      let needsFetch = false;
+
+      for (const ch of update.changes) {
+        const row = (ch as { row?: { id?: string } }).row;
+        const keyId =
+          typeof row?.id === "string"
+            ? row.id
+            : typeof (ch as { key?: unknown }).key === "string"
+            ? ((ch as { key?: string }).key as string)
+            : null;
+        if (ch.type === "remove" && keyId) {
+          removeStory(keyId);
+        } else if (ch.type === "upsert" && (!keyId || !knownIds.has(keyId))) {
+          needsFetch = true;
+        }
+      }
+
+      if (needsFetch && !timer) {
+        timer = setTimeout(() => {
+          void refreshStories();
+        }, 600);
       }
     });
-  }, [refreshBootstrap, utils]);
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [removeStory, replaceStories, utils]);
 
   return null;
 }
@@ -100,57 +237,101 @@ function NotificationSubscription({
 }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { refreshBootstrap, users } = useSocialStore();
+  const { replaceNotifications, getUserById } = useSocialStore();
   const { status, error, utils } = useLiveQuery(sealedQuery, { refreshQuery });
   const toastedNotificationIdsRef = useRef<Set<string>>(new Set());
-  const usersRef = useRef(users);
+  const getUserByIdRef = useRef(getUserById);
 
   useSubscriptionErrorRecovery("notifications", status, error, onRecover);
 
   useEffect(() => {
-    usersRef.current = users;
-  }, [users]);
+    getUserByIdRef.current = getUserById;
+  }, [getUserById]);
 
   useEffect(() => {
-    return utils.onUpdate((update) => {
-      if (update.type === "changes") {
-        void refreshBootstrap();
-        const newMessageChange = update.changes.find((ch) => {
-          if (ch.type !== "upsert") return false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let cancelled = false;
+
+    const refreshNotifications = async () => {
+      timer = null;
+      try {
+        const res = await fetch("/api/notifications", {
+          cache: "no-store",
+          credentials: "same-origin",
+        });
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as {
+          notifications?: NotificationDTO[];
+        };
+        if (Array.isArray(data.notifications) && !cancelled) {
+          replaceNotifications(data.notifications);
+        }
+      } catch {
+        // ignore transient errors
+      }
+    };
+
+    const unsubscribe = utils.onUpdate((update) => {
+      if (update.type !== "changes") return;
+
+      let hasNonMessageChange = false;
+      for (const ch of update.changes) {
+        if (ch.type === "remove") {
+          hasNonMessageChange = true;
+          continue;
+        }
+        if (ch.type === "upsert") {
           const row = ch.row as {
             id?: string;
             type?: string;
             read?: boolean;
             actor_id?: string;
           };
-          if (row.type !== "MESSAGE" || row.read || !row.id) return false;
-          if (toastedNotificationIdsRef.current.has(row.id)) return false;
-          toastedNotificationIdsRef.current.add(row.id);
-          return true;
-        });
-        if (
-          newMessageChange &&
-          newMessageChange.type === "upsert" &&
-          !pathname.startsWith("/messages")
-        ) {
-          const row = newMessageChange.row as { actor_id?: string };
-          const sender = usersRef.current.find((u) => u.id === row.actor_id);
-          toast.message(
-            sender ? `New message from ${sender.name}` : "New direct message",
-            {
-              description: sender
-                ? `@${sender.username} sent you a message.`
-                : "You just received a real-time message.",
-              action: {
-                label: "Open Chat",
-                onClick: () => router.push("/messages"),
-              },
+          if (row.type === "MESSAGE") {
+            if (
+              !row.read &&
+              row.id &&
+              !toastedNotificationIdsRef.current.has(row.id) &&
+              !pathname.startsWith("/messages")
+            ) {
+              toastedNotificationIdsRef.current.add(row.id);
+              const sender = row.actor_id
+                ? getUserByIdRef.current(row.actor_id)
+                : undefined;
+              toast.message(
+                sender
+                  ? `New message from ${sender.name}`
+                  : "New direct message",
+                {
+                  description: sender
+                    ? `@${sender.username} sent you a message.`
+                    : "You just received a real-time message.",
+                  action: {
+                    label: "Open Chat",
+                    onClick: () => router.push("/messages"),
+                  },
+                }
+              );
             }
-          );
+          } else {
+            hasNonMessageChange = true;
+          }
         }
       }
+
+      if (hasNonMessageChange && !timer) {
+        timer = setTimeout(() => {
+          void refreshNotifications();
+        }, 600);
+      }
     });
-  }, [pathname, refreshBootstrap, router, utils]);
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [pathname, replaceNotifications, router, utils]);
 
   return null;
 }
@@ -164,18 +345,64 @@ function MessagesSubscription({
   refreshQuery: () => Promise<SealedLiveQuery<Record<string, unknown>>>;
   onRecover: () => void;
 }) {
-  const { refreshBootstrap } = useSocialStore();
+  const { messages } = useSocialStore();
+  const { activeConversationId, refreshConversationsAndMessages } =
+    useMessengerStore();
   const { status, error, utils } = useLiveQuery(sealedQuery, { refreshQuery });
+
+  const messagesRef = useRef(messages);
+  const activeConvRef = useRef(activeConversationId);
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+  useEffect(() => {
+    activeConvRef.current = activeConversationId;
+  }, [activeConversationId]);
 
   useSubscriptionErrorRecovery("messages", status, error, onRecover);
 
   useEffect(() => {
-    return utils.onUpdate((update) => {
-      if (update.type === "changes") {
-        void refreshBootstrap();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let pendingConvId: string | undefined;
+
+    const unsubscribe = utils.onUpdate((update) => {
+      if (update.type !== "changes") return;
+
+      const knownIds = new Set(messagesRef.current.map((m) => m.id));
+      let hasNewChange = false;
+
+      for (const ch of update.changes) {
+        if (ch.type === "remove") {
+          hasNewChange = true;
+          continue;
+        }
+        if (ch.type === "upsert") {
+          const row = ch.row as { id?: string; conversation_id?: string };
+          if (!row?.id || !knownIds.has(row.id)) {
+            hasNewChange = true;
+            if (row?.conversation_id) {
+              pendingConvId = row.conversation_id;
+            }
+          }
+        }
+      }
+
+      if (hasNewChange && !timer) {
+        timer = setTimeout(() => {
+          timer = null;
+          const targetConv = pendingConvId ?? activeConvRef.current ?? undefined;
+          pendingConvId = undefined;
+          void refreshConversationsAndMessages(targetConv);
+        }, 350);
       }
     });
-  }, [refreshBootstrap, utils]);
+
+    return () => {
+      if (timer) clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [refreshConversationsAndMessages, utils]);
 
   return null;
 }
@@ -349,21 +576,6 @@ export function NeonRealtimeSync() {
   }, [currentUserId, fetchNotifSealed, notifAttempt, realtimeUrl]);
 
   useEffect(() => {
-    if (!realtimeUrl) return;
-    let cancelled = false;
-    fetchStoriesSealed()
-      .then((q) => {
-        if (!cancelled) setStoriesSealed(q);
-      })
-      .catch((err) =>
-        console.error("[NeonRealtime] seal stories failed:", err)
-      );
-    return () => {
-      cancelled = true;
-    };
-  }, [fetchStoriesSealed, realtimeUrl, storiesAttempt]);
-
-  useEffect(() => {
     if (!realtimeUrl || !currentUserId) return;
     let cancelled = false;
     fetchCallsSealed()
@@ -377,21 +589,6 @@ export function NeonRealtimeSync() {
   }, [callsAttempt, currentUserId, fetchCallsSealed, realtimeUrl]);
 
   useEffect(() => {
-    if (!realtimeUrl) return;
-    let cancelled = false;
-    fetchStoriesSealed()
-      .then((q) => {
-        if (!cancelled) setStoriesSealed(q);
-      })
-      .catch((err) =>
-        console.error("[NeonRealtime] seal stories failed:", err)
-      );
-    return () => {
-      cancelled = true;
-    };
-  }, [fetchStoriesSealed, realtimeUrl, storiesAttempt]);
-
-  useEffect(() => {
     if (!realtimeUrl || !currentUserId) return;
     let cancelled = false;
     fetchTypingSealed()
@@ -403,21 +600,6 @@ export function NeonRealtimeSync() {
       cancelled = true;
     };
   }, [currentUserId, fetchTypingSealed, realtimeUrl, typingAttempt]);
-
-  useEffect(() => {
-    if (!realtimeUrl) return;
-    let cancelled = false;
-    fetchStoriesSealed()
-      .then((q) => {
-        if (!cancelled) setStoriesSealed(q);
-      })
-      .catch((err) =>
-        console.error("[NeonRealtime] seal stories failed:", err)
-      );
-    return () => {
-      cancelled = true;
-    };
-  }, [fetchStoriesSealed, realtimeUrl, storiesAttempt]);
 
   useEffect(() => {
     if (!realtimeUrl || !currentUserId) return;

@@ -17,6 +17,7 @@ export interface CachedBootstrapSnapshot {
   realtimeUrl?: string | null;
   users: UserProfile[];
   posts: PostDTO[];
+  nextPostsCursor?: string | null;
   stories?: StoryDTO[];
   comments: CommentDTO[];
   notifications: NotificationDTO[];
@@ -48,6 +49,7 @@ export function readBootstrapCache(): CachedBootstrapSnapshot | null {
       realtimeUrl: parsed.realtimeUrl ?? null,
       users: parsed.users,
       posts: parsed.posts,
+      nextPostsCursor: parsed.nextPostsCursor ?? null,
       stories: Array.isArray(parsed.stories) ? parsed.stories : [],
       comments: Array.isArray(parsed.comments) ? parsed.comments : [],
       notifications: Array.isArray(parsed.notifications)
@@ -63,27 +65,49 @@ export function readBootstrapCache(): CachedBootstrapSnapshot | null {
   }
 }
 
+let pendingWriteHandle: number | null = null;
+
 export function writeBootstrapCache(
   data: Omit<CachedBootstrapSnapshot, "savedAt">
 ): void {
   if (typeof window === "undefined") return;
-  try {
-    // Keep cached snapshot compact so localStorage reads/writes stay fast
-    const compact: CachedBootstrapSnapshot = {
-      savedAt: Date.now(),
-      currentUserId: data.currentUserId,
-      realtimeUrl: data.realtimeUrl ?? null,
-      users: data.users.slice(0, 100),
-      posts: data.posts.slice(0, 40),
-      stories: (data.stories ?? []).slice(0, 60),
-      comments: data.comments.slice(0, 120),
-      notifications: data.currentUserId ? data.notifications.slice(0, 40) : [],
-      conversations: data.currentUserId ? data.conversations.slice(0, 30) : [],
-      messages: data.currentUserId ? data.messages.slice(-150) : [],
-    };
-    window.localStorage.setItem(CACHE_KEY, JSON.stringify(compact));
-  } catch {
-    // Ignore storage quota or private-mode errors
+
+  const persist = () => {
+    pendingWriteHandle = null;
+    try {
+      const compact: CachedBootstrapSnapshot = {
+        savedAt: Date.now(),
+        currentUserId: data.currentUserId,
+        realtimeUrl: data.realtimeUrl ?? null,
+        users: data.users.slice(0, 60),
+        posts: data.posts.slice(0, 20),
+        nextPostsCursor: data.nextPostsCursor ?? null,
+        stories: (data.stories ?? []).slice(0, 40),
+        comments: [],
+        notifications: data.currentUserId
+          ? data.notifications.slice(0, 30)
+          : [],
+        conversations: data.currentUserId
+          ? data.conversations.slice(0, 30)
+          : [],
+        messages: data.currentUserId ? data.messages.slice(-40) : [],
+      };
+      window.localStorage.setItem(CACHE_KEY, JSON.stringify(compact));
+    } catch {
+      // Ignore storage quota or private-mode errors
+    }
+  };
+
+  if (typeof window.requestIdleCallback === "function") {
+    if (pendingWriteHandle !== null) {
+      window.cancelIdleCallback(pendingWriteHandle);
+    }
+    pendingWriteHandle = window.requestIdleCallback(persist, { timeout: 2000 });
+  } else {
+    if (pendingWriteHandle !== null) {
+      window.clearTimeout(pendingWriteHandle);
+    }
+    pendingWriteHandle = window.setTimeout(persist, 250);
   }
 }
 

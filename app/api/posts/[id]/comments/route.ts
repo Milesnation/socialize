@@ -1,9 +1,31 @@
-import { NextResponse } from "next/server";
+import { connection, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
+import { loadCommentsForPost } from "@/lib/queries/entities";
 import { readJsonBody } from "@/lib/security";
 import { resolveStoredMediaUrl } from "@/lib/storage";
+
+export async function GET(
+  _request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  await connection();
+  try {
+    const { id: postId } = await context.params;
+    const comments = await loadCommentsForPost(postId);
+    return NextResponse.json(
+      { comments },
+      { headers: { "Cache-Control": "private, no-store" } }
+    );
+  } catch (err) {
+    console.error("[GET /api/posts/[id]/comments]", err);
+    return NextResponse.json(
+      { error: "Failed to load comments." },
+      { status: 500 }
+    );
+  }
+}
 
 const commentSchema = z.object({
   content: z.string().trim().min(1).max(300),

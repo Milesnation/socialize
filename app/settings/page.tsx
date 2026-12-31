@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useSyncExternalStore } from "react";
+import React, { useEffect, useState, useSyncExternalStore } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
@@ -44,10 +45,16 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { EditProfileDialog } from "@/components/profile/edit-profile-dialog";
 import { useSocialStore } from "@/components/providers/social-store";
-import { authClient } from "@/lib/auth/client";
 import { cn } from "@/lib/utils";
+
+const EditProfileDialog = dynamic(
+  () =>
+    import("@/components/profile/edit-profile-dialog").then(
+      (m) => m.EditProfileDialog
+    ),
+  { ssr: false }
+);
 
 type SettingsTab = "preferences" | "privacy" | "security" | "danger";
 
@@ -63,6 +70,7 @@ export default function SettingsPage() {
     currentUser,
     isAuthenticated,
     devices,
+    loadDevices,
     revokeDevice,
     updatePrivacySettings,
     updateAccountEmail,
@@ -70,6 +78,12 @@ export default function SettingsPage() {
     signOut,
     deleteAccount,
   } = useSocialStore();
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      void loadDevices();
+    }
+  }, [isAuthenticated, loadDevices]);
 
   const [tab, setTab] = useState<SettingsTab>("preferences");
   const [editProfileOpen, setEditProfileOpen] = useState(false);
@@ -476,6 +490,7 @@ export default function SettingsPage() {
                 variant={googleConnected ? "outline" : "default"}
                 size="sm"
                 onClick={async () => {
+                  const { authClient } = await import("@/lib/auth/client");
                   const linkSocial = (
                     authClient as unknown as {
                       linkSocial?: (args: {
@@ -591,11 +606,13 @@ export default function SettingsPage() {
         </section>
       )}
 
-      <EditProfileDialog
-        user={currentUser}
-        open={editProfileOpen}
-        onOpenChange={setEditProfileOpen}
-      />
+      {editProfileOpen && (
+        <EditProfileDialog
+          user={currentUser}
+          open={editProfileOpen}
+          onOpenChange={setEditProfileOpen}
+        />
+      )}
 
       <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
         <AlertDialogContent className="rounded-2xl">

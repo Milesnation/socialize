@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { ImagePlus, Loader2, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
 import { UserAvatar } from "@/components/ui/user-avatar";
@@ -12,14 +13,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  ImageCropDialog,
-  POST_ASPECT_PRESETS,
-} from "@/components/ui/image-crop-dialog";
+import { POST_ASPECT_PRESETS } from "@/lib/crop-presets";
 import { useSocialStore } from "@/components/providers/social-store";
 import { SAMPLE_UPLOAD_LIBRARY } from "@/lib/constants";
 import { uploadFileToNeonStorage } from "@/lib/upload-client";
 import { cn } from "@/lib/utils";
+
+const ImageCropDialog = dynamic(
+  () =>
+    import("@/components/ui/image-crop-dialog").then((m) => m.ImageCropDialog),
+  { ssr: false }
+);
 
 interface DraftImage {
   id: string;
@@ -329,27 +333,29 @@ export function PostComposer({
         </div>
       </div>
 
-      <ImageCropDialog
-        file={cropQueue[0] ?? null}
-        open={cropQueue.length > 0}
-        onOpenChange={(next) => {
-          if (!next) {
-            setCropQueue([]);
-            setCropBatchTotal(0);
+      {cropQueue.length > 0 && (
+        <ImageCropDialog
+          file={cropQueue[0] ?? null}
+          open={cropQueue.length > 0}
+          onOpenChange={(next) => {
+            if (!next) {
+              setCropQueue([]);
+              setCropBatchTotal(0);
+            }
+          }}
+          title="Resize & Frame Photo"
+          description="Zoom and drag to choose the exact part of the photo visible in your post."
+          confirmLabel={cropQueue.length > 1 ? "Attach & Next" : "Attach Photo"}
+          presets={POST_ASPECT_PRESETS}
+          defaultPresetId="original"
+          queueBadge={
+            cropBatchTotal > 1
+              ? `Photo ${cropBatchTotal - cropQueue.length + 1} of ${cropBatchTotal}`
+              : undefined
           }
-        }}
-        title="Resize & Frame Photo"
-        description="Zoom and drag to choose the exact part of the photo visible in your post."
-        confirmLabel={cropQueue.length > 1 ? "Attach & Next" : "Attach Photo"}
-        presets={POST_ASPECT_PRESETS}
-        defaultPresetId="original"
-        queueBadge={
-          cropBatchTotal > 1
-            ? `Photo ${cropBatchTotal - cropQueue.length + 1} of ${cropBatchTotal}`
-            : undefined
-        }
-        onConfirm={handleCropConfirm}
-      />
+          onConfirm={handleCropConfirm}
+        />
+      )}
     </form>
   );
 }

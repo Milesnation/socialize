@@ -1,14 +1,20 @@
 "use client";
 
 import React from "react";
+import dynamic from "next/dynamic";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { AuthCardForm } from "@/components/auth/auth-card-form";
 import { useSocialStore } from "@/components/providers/social-store";
+
+const AuthCardForm = dynamic(
+  () =>
+    import("@/components/auth/auth-card-form").then((m) => m.AuthCardForm),
+  { ssr: false }
+);
 
 export function AuthPromptDialog() {
   const {

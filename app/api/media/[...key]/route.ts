@@ -66,7 +66,12 @@ function inferSafeImageContentType(key: string, fallback?: string): string {
 }
 
 type MediaAuthResult =
-  | { access: "public"; maxEdgeSeconds: number; staleSeconds: number }
+  | {
+      access: "public";
+      maxEdgeSeconds: number;
+      staleSeconds: number;
+      immutable?: boolean;
+    }
   | { access: "owner-draft" }
   | { access: "denied" };
 
@@ -82,7 +87,12 @@ async function authorizeMediaKey(
       select: { id: true },
     });
     if (ref) {
-      return { access: "public", maxEdgeSeconds: 86400, staleSeconds: 604800 };
+      return {
+        access: "public",
+        maxEdgeSeconds: 31536000,
+        staleSeconds: 0,
+        immutable: true,
+      };
     }
   } else if (folder === "avatars") {
     const ref = await prisma.user.findFirst({
@@ -90,7 +100,12 @@ async function authorizeMediaKey(
       select: { id: true },
     });
     if (ref) {
-      return { access: "public", maxEdgeSeconds: 86400, staleSeconds: 604800 };
+      return {
+        access: "public",
+        maxEdgeSeconds: 31536000,
+        staleSeconds: 0,
+        immutable: true,
+      };
     }
   } else if (folder === "banners") {
     const ref = await prisma.user.findFirst({
@@ -98,7 +113,12 @@ async function authorizeMediaKey(
       select: { id: true },
     });
     if (ref) {
-      return { access: "public", maxEdgeSeconds: 86400, staleSeconds: 604800 };
+      return {
+        access: "public",
+        maxEdgeSeconds: 31536000,
+        staleSeconds: 0,
+        immutable: true,
+      };
     }
   } else if (folder === "stories") {
     const story = await prisma.story.findFirst({
@@ -231,19 +251,27 @@ export async function GET(
   if (authResult.access === "public") {
     headers.set("Vercel-Cache-Tag", getMediaCacheTag(objectKey));
 
-    const browserMaxAge = Math.min(3600, authResult.maxEdgeSeconds);
-    const swrPart =
-      authResult.staleSeconds > 0
-        ? `, stale-while-revalidate=${authResult.staleSeconds}`
-        : "";
-    headers.set(
-      "Cache-Control",
-      `public, max-age=${browserMaxAge}${swrPart}`
-    );
-    headers.set(
-      "Vercel-CDN-Cache-Control",
-      `public, s-maxage=${authResult.maxEdgeSeconds}${swrPart}`
-    );
+    if (authResult.immutable) {
+      headers.set("Cache-Control", "public, max-age=31536000, immutable");
+      headers.set(
+        "Vercel-CDN-Cache-Control",
+        "public, s-maxage=31536000, immutable"
+      );
+    } else {
+      const browserMaxAge = Math.min(3600, authResult.maxEdgeSeconds);
+      const swrPart =
+        authResult.staleSeconds > 0
+          ? `, stale-while-revalidate=${authResult.staleSeconds}`
+          : "";
+      headers.set(
+        "Cache-Control",
+        `public, max-age=${browserMaxAge}${swrPart}`
+      );
+      headers.set(
+        "Vercel-CDN-Cache-Control",
+        `public, s-maxage=${authResult.maxEdgeSeconds}${swrPart}`
+      );
+    }
   } else {
     headers.set("Cache-Control", "private, no-store");
   }

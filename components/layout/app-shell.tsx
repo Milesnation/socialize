@@ -1,17 +1,58 @@
 "use client";
 
 import React, { Suspense } from "react";
+import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import { DesktopHeader } from "@/components/layout/desktop-header";
 import { LeftSidebar } from "@/components/layout/left-sidebar";
 import { RightSidebar } from "@/components/layout/right-sidebar";
 import { MobileHeader } from "@/components/layout/mobile-header";
-import { AuthPromptDialog } from "@/components/layout/auth-prompt-dialog";
-import { PostComposerDialog } from "@/components/posts/post-composer";
-import { CallOverlay } from "@/components/messages/call-overlay";
-import { PwaInstallPrompt } from "@/components/layout/pwa-install-prompt";
-import { LiquidGlassFilterSVG } from "@/components/ui/liquid-glass-filter";
+import { useSocialStore } from "@/components/providers/social-store";
+import { useMessengerStore } from "@/components/providers/messenger-store";
 import { cn } from "@/lib/utils";
+
+const PostComposerDialog = dynamic(
+  () =>
+    import("@/components/posts/post-composer").then(
+      (m) => m.PostComposerDialog
+    ),
+  { ssr: false }
+);
+
+const AuthPromptDialog = dynamic(
+  () =>
+    import("@/components/layout/auth-prompt-dialog").then(
+      (m) => m.AuthPromptDialog
+    ),
+  { ssr: false }
+);
+
+const CallOverlay = dynamic(
+  () => import("@/components/messages/call-overlay").then((m) => m.CallOverlay),
+  { ssr: false }
+);
+
+const PwaInstallPrompt = dynamic(
+  () =>
+    import("@/components/layout/pwa-install-prompt").then(
+      (m) => m.PwaInstallPrompt
+    ),
+  { ssr: false }
+);
+
+function DeferredModals() {
+  const { composerOpen, authPromptOpen } = useSocialStore();
+  const { activeCall } = useMessengerStore();
+
+  return (
+    <>
+      {composerOpen && <PostComposerDialog />}
+      {authPromptOpen && <AuthPromptDialog />}
+      {activeCall && <CallOverlay />}
+      <PwaInstallPrompt />
+    </>
+  );
+}
 
 function AppShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -19,11 +60,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
   const isMessagesPage = pathname.startsWith("/messages");
 
   if (isAuthPage) {
-    return (
-      <div className="min-h-dvh bg-background">
-        {children}
-      </div>
-    );
+    return <div className="min-h-dvh bg-background">{children}</div>;
   }
 
   return (
@@ -41,7 +78,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
       {/* Mobile Top Header */}
       <MobileHeader />
 
-      {/* 3-Column Desktop Shell (widens cleanly for split-pane Messenger) */}
+      {/* 3-Column Desktop Shell */}
       <div className="mx-auto flex w-full max-w-[1320px] items-start gap-6 px-3.5 pt-3 pb-10 sm:px-5 md:pt-5 md:pb-12">
         <LeftSidebar />
 
@@ -59,14 +96,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
         {!isMessagesPage && <RightSidebar />}
       </div>
 
-      {/* Liquid Glass SVG filter for segmented controls */}
-      <LiquidGlassFilterSVG />
-
-      {/* Shared Modals, Global Call Overlay & First-Time PWA Install Prompt */}
-      <PostComposerDialog />
-      <AuthPromptDialog />
-      <CallOverlay />
-      <PwaInstallPrompt />
+      <DeferredModals />
     </div>
   );
 }

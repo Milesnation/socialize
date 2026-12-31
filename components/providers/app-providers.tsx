@@ -10,7 +10,6 @@ import {
   type InitialBootstrapData,
 } from "@/components/providers/social-store";
 import { MessengerStoreProvider } from "@/components/providers/messenger-store";
-import { NeonRealtimeSync } from "@/components/providers/realtime-sync";
 
 const THEME_COLORS = { light: "#f3f6fa", dark: "#000000" } as const;
 
@@ -30,9 +29,13 @@ function ThemeColorSync() {
 export function AppProviders({
   children,
   initialData,
+  expectServerStream = false,
+  bootstrapSlot,
 }: {
   children: React.ReactNode;
   initialData?: InitialBootstrapData | null;
+  expectServerStream?: boolean;
+  bootstrapSlot?: React.ReactNode;
 }) {
   return (
     <ThemeProvider
@@ -43,12 +46,14 @@ export function AppProviders({
     >
       <ThemeColorSync />
       <TooltipProvider delay={200}>
-        <SocialStoreProvider initialData={initialData}>
+        <SocialStoreProvider
+          initialData={initialData}
+          expectServerStream={expectServerStream}
+        >
+          {bootstrapSlot}
           <Suspense fallback={null}>
             <MessengerStoreProvider>
-              <RealtimeRoot onReadyRender={<NeonRealtimeSync />}>
-                {children}
-              </RealtimeRoot>
+              <RealtimeRoot>{children}</RealtimeRoot>
             </MessengerStoreProvider>
           </Suspense>
           <Toaster position="bottom-right" richColors closeButton />

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { Clock, Crop, ImagePlus, Loader2, Sparkles, Type, X } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -12,10 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import {
-  ImageCropDialog,
-  STORY_ASPECT_PRESETS,
-} from "@/components/ui/image-crop-dialog";
+import { STORY_ASPECT_PRESETS } from "@/lib/crop-presets";
 import {
   STORY_GRADIENTS,
   getStoryGradientClass,
@@ -23,6 +21,12 @@ import {
 import { useSocialStore } from "@/components/providers/social-store";
 import { uploadFileToNeonStorage } from "@/lib/upload-client";
 import { cn } from "@/lib/utils";
+
+const ImageCropDialog = dynamic(
+  () =>
+    import("@/components/ui/image-crop-dialog").then((m) => m.ImageCropDialog),
+  { ssr: false }
+);
 
 interface CreateStoryDialogProps {
   open: boolean;
@@ -307,20 +311,22 @@ export function CreateStoryDialog({
         </DialogContent>
       </Dialog>
 
-      <ImageCropDialog
-        file={pendingFile}
-        open={Boolean(pendingFile)}
-        onOpenChange={(next) => {
-          if (!next) setPendingFile(null);
-        }}
-        title="Frame Story Photo"
-        description="Zoom and drag to choose the exact visible part of your story."
-        confirmLabel="Use for Story"
-        presets={STORY_ASPECT_PRESETS}
-        defaultPresetId="9:16"
-        maxOutputPx={1440}
-        onConfirm={handleCropConfirm}
-      />
+      {pendingFile && (
+        <ImageCropDialog
+          file={pendingFile}
+          open={Boolean(pendingFile)}
+          onOpenChange={(next) => {
+            if (!next) setPendingFile(null);
+          }}
+          title="Frame Story Photo"
+          description="Zoom and drag to choose the exact visible part of your story."
+          confirmLabel="Use for Story"
+          presets={STORY_ASPECT_PRESETS}
+          defaultPresetId="9:16"
+          maxOutputPx={1440}
+          onConfirm={handleCropConfirm}
+        />
+      )}
     </>
   );
 }

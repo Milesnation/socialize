@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ChevronLeft,
@@ -18,6 +18,7 @@ import { getStoryGradientClass } from "@/components/stories/story-gradients";
 import { getOptimizedMediaUrl } from "@/lib/media-url";
 import { useSocialStore } from "@/components/providers/social-store";
 import { useMessengerStore } from "@/components/providers/messenger-store";
+import { useNow } from "@/lib/hooks/use-now";
 import { formatPostTimestamp } from "@/lib/format";
 import type { StoryDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -52,13 +53,15 @@ export function StoryViewer({
   initialStoryIndex,
   onClose,
 }: StoryViewerProps) {
-  const { currentUser, nowMs, markStoryViewed, deleteStory, requireAuth } =
+  const { currentUser, markStoryViewed, deleteStory, requireAuth } =
     useSocialStore();
+  const nowMs = useNow(60_000);
   const { openConversationWithUser, sendTextMessage } = useMessengerStore();
 
   const [groupIdx, setGroupIdx] = useState(initialGroupIndex);
   const [storyIdx, setStoryIdx] = useState(initialStoryIndex);
   const [progress, setProgress] = useState(0);
+  const progressRef = useRef(0);
   const [paused, setPaused] = useState(false);
   const [showViewers, setShowViewers] = useState(false);
   const [replyText, setReplyText] = useState("");
@@ -81,6 +84,7 @@ export function StoryViewer({
       return;
     }
     if (safeStoryIdx + 1 < activeGroup.stories.length) {
+      progressRef.current = 0;
       setStoryIdx(safeStoryIdx + 1);
       setProgress(0);
       setShowViewers(false);
@@ -89,6 +93,7 @@ export function StoryViewer({
     if (safeGroupIdx + 1 < groups.length) {
       const nextGroup = groups[safeGroupIdx + 1];
       const firstUnseen = nextGroup.stories.findIndex((s) => !s.viewerHasViewed);
+      progressRef.current = 0;
       setGroupIdx(safeGroupIdx + 1);
       setStoryIdx(firstUnseen >= 0 ? firstUnseen : 0);
       setProgress(0);
@@ -101,6 +106,7 @@ export function StoryViewer({
   const goPrev = useCallback(() => {
     if (!activeGroup) return;
     if (safeStoryIdx > 0) {
+      progressRef.current = 0;
       setStoryIdx(safeStoryIdx - 1);
       setProgress(0);
       setShowViewers(false);
@@ -108,6 +114,7 @@ export function StoryViewer({
     }
     if (safeGroupIdx > 0) {
       const prevGroup = groups[safeGroupIdx - 1];
+      progressRef.current = 0;
       setGroupIdx(safeGroupIdx - 1);
       setStoryIdx(Math.max(0, prevGroup.stories.length - 1));
       setProgress(0);
@@ -122,21 +129,23 @@ export function StoryViewer({
     }
   }, [activeStory, currentUser, markStoryViewed]);
 
-  // Auto-advance timer
+  // Auto-advance timer (pure state updates, no side effects inside updaters)
   useEffect(() => {
     if (!activeStory || paused || showViewers || replyText.length > 0) return;
 
     const tickMs = 50;
     const step = (tickMs / STORY_DURATION_MS) * 100;
     const timer = setInterval(() => {
-      setProgress((prev) => {
-        if (prev + step >= 100) {
-          clearInterval(timer);
-          setTimeout(() => goNext(), 0);
-          return 100;
-        }
-        return prev + step;
-      });
+      const next = progressRef.current + step;
+      if (next >= 100) {
+        progressRef.current = 100;
+        clearInterval(timer);
+        setProgress(100);
+        goNext();
+        return;
+      }
+      progressRef.current = next;
+      setProgress(next);
     }, tickMs);
 
     return () => clearInterval(timer);

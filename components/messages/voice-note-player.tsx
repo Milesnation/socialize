@@ -27,6 +27,7 @@ export function VoiceNotePlayer({
   const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState(0); // 0..1
   const [speed, setSpeed] = useState<1 | 1.5 | 2>(1);
+  const progressRef = useRef(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const bars = waveform.length ? waveform : [30, 55, 72, 48, 88, 64, 42, 76, 58, 38, 66, 82, 50, 34, 60, 74, 46, 30];
@@ -40,10 +41,13 @@ export function VoiceNotePlayer({
       el.play().catch(() => setPlaying(false));
       const onTimeUpdate = () => {
         if (el.duration && Number.isFinite(el.duration)) {
-          setProgress(Math.min(1, el.currentTime / el.duration));
+          const next = Math.min(1, el.currentTime / el.duration);
+          progressRef.current = next;
+          setProgress(next);
         }
       };
       const onEnded = () => {
+        progressRef.current = 0;
         setPlaying(false);
         setProgress(0);
       };
@@ -56,18 +60,20 @@ export function VoiceNotePlayer({
       };
     }
 
-    // Smooth simulated playback for hardcoded sample voice notes without external audio
+    // Smooth simulated playback for sample voice notes without external audio
     const stepMs = 100;
     const totalMs = Math.max(1000, durationSec * 1000);
     const interval = setInterval(() => {
-      setProgress((prev) => {
-        const next = prev + (stepMs * speed) / totalMs;
-        if (next >= 1) {
-          setPlaying(false);
-          return 0;
-        }
-        return next;
-      });
+      const next = progressRef.current + (stepMs * speed) / totalMs;
+      if (next >= 1) {
+        progressRef.current = 0;
+        clearInterval(interval);
+        setPlaying(false);
+        setProgress(0);
+        return;
+      }
+      progressRef.current = next;
+      setProgress(next);
     }, stepMs);
 
     return () => clearInterval(interval);
@@ -78,7 +84,10 @@ export function VoiceNotePlayer({
       audioRef.current?.pause();
       setPlaying(false);
     } else {
-      if (progress >= 0.99) setProgress(0);
+      if (progressRef.current >= 0.99) {
+        progressRef.current = 0;
+        setProgress(0);
+      }
       setPlaying(true);
     }
   };
@@ -89,6 +98,7 @@ export function VoiceNotePlayer({
 
   const handleSeek = (barIndex: number) => {
     const ratio = (barIndex + 0.5) / bars.length;
+    progressRef.current = ratio;
     setProgress(ratio);
     if (audioRef.current && audioRef.current.duration) {
       audioRef.current.currentTime = ratio * audioRef.current.duration;
@@ -125,14 +135,14 @@ export function VoiceNotePlayer({
           role="group"
           aria-label="Voice note waveform"
         >
-          {bars.map((height, idx) => {
-            const barRatio = idx / bars.length;
+          {bars.map((height, pos) => {
+            const barRatio = pos / bars.length;
             const filled = barRatio <= progress;
             return (
               <button
-                key={idx}
+                key={`wave-${pos}-${height}`}
                 type="button"
-                onClick={() => handleSeek(idx)}
+                onClick={() => handleSeek(pos)}
                 aria-label={`Jump to ${Math.round(barRatio * 100)}%`}
                 style={{ height: `${Math.max(18, Math.min(100, height))}%` }}
                 className={cn(

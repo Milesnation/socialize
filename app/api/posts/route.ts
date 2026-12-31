@@ -1,14 +1,52 @@
 import { revalidateTag } from "next/cache";
-import { NextResponse } from "next/server";
+import { connection, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
+import { loadPostsPage } from "@/lib/queries/entities";
 import {
   isOwnedStorageKey,
   isSafeMediaUrl,
   readJsonBody,
 } from "@/lib/security";
 import { resolveStoredMediaUrl } from "@/lib/storage";
+
+export async function GET(request: Request) {
+  await connection();
+  try {
+    const { searchParams } = new URL(request.url);
+    const cursor = searchParams.get("cursor");
+    const rawLimit = Number.parseInt(searchParams.get("limit") ?? "20", 10);
+    const limit = Number.isFinite(rawLimit)
+      ? Math.max(1, Math.min(50, rawLimit))
+      : 20;
+    const authorId = searchParams.get("authorId");
+    const bookmarked = searchParams.get("bookmarked") === "1";
+
+    const viewer = await getSessionUser();
+    if (bookmarked && !viewer) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const page = await loadPostsPage({
+      viewerId: viewer?.id ?? null,
+      cursor: cursor || null,
+      limit,
+      authorId: authorId || null,
+      bookmarked,
+    });
+
+    return NextResponse.json(page, {
+      headers: { "Cache-Control": "private, no-store" },
+    });
+  } catch (err) {
+    console.error("[GET /api/posts]", err);
+    return NextResponse.json(
+      { error: "Failed to load posts." },
+      { status: 500 }
+    );
+  }
+}
 
 const createPostSchema = z.object({
   content: z.string().max(500).optional().default(""),
@@ -80,20 +118,18 @@ export async function POST(request: Request) {
     },
   });
 
-  const resolvedImages = await Promise.all(
-    created.images.map(async (img) => ({
-      id: img.id,
-      url: (await resolveStoredMediaUrl(img.url, img.objectKey)) ?? img.url,
-      fileKey: img.objectKey,
-      order: img.order,
-      alt: img.alt ?? undefined,
-    }))
-  );
-
-  const avatarUrl = await resolveStoredMediaUrl(
-    created.author.avatarUrl,
-    created.author.avatarKey
-  );
+  const [resolvedImages, avatarUrl] = await Promise.all([
+    Promise.all(
+      created.images.map(async (img) => ({
+        id: img.id,
+        url: (await resolveStoredMediaUrl(img.url, img.objectKey)) ?? img.url,
+        fileKey: img.objectKey,
+        order: img.order,
+        alt: img.alt ?? undefined,
+      }))
+    ),
+    resolveStoredMediaUrl(created.author.avatarUrl, created.author.avatarKey),
+  ]);
 
   revalidateTag("public-bootstrap", "max");
 

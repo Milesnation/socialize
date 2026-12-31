@@ -1,15 +1,49 @@
 import { revalidateTag } from "next/cache";
-import { NextResponse } from "next/server";
+import { connection, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth/session";
 import { isWithinEditWindow } from "@/lib/domain/edit-window";
 import { prisma } from "@/lib/prisma";
+import { loadCommentsForPost, loadPostById } from "@/lib/queries/entities";
 import {
   isOwnedStorageKey,
   isSafeMediaUrl,
   readJsonBody,
 } from "@/lib/security";
 import { deleteObject, resolveStoredMediaUrl } from "@/lib/storage";
+
+export async function GET(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  await connection();
+  try {
+    const { id } = await context.params;
+    const { searchParams } = new URL(request.url);
+    const includeComments = searchParams.get("includeComments") !== "0";
+
+    const viewer = await getSessionUser();
+    const [post, comments] = await Promise.all([
+      loadPostById(id, viewer?.id ?? null),
+      includeComments ? loadCommentsForPost(id) : Promise.resolve(undefined),
+    ]);
+
+    if (!post) {
+      return NextResponse.json({ error: "Post not found." }, { status: 404 });
+    }
+
+    return NextResponse.json(
+      includeComments ? { post, comments } : { post },
+      { headers: { "Cache-Control": "private, no-store" } }
+    );
+  } catch (err) {
+    console.error("[GET /api/posts/[id]]", err);
+    return NextResponse.json(
+      { error: "Failed to load post." },
+      { status: 500 }
+    );
+  }
+}
 
 const updatePostSchema = z.object({
   content: z.string().max(500).optional().default(""),

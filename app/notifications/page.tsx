@@ -16,6 +16,7 @@ import {
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { useSocialStore } from "@/components/providers/social-store";
+import { useNow } from "@/lib/hooks/use-now";
 import { formatPostTimestamp } from "@/lib/format";
 import type { NotificationType } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -63,7 +64,6 @@ function NotificationIconBadge({ type }: { type: NotificationType }) {
 
 export default function NotificationsPage() {
   const {
-    nowMs,
     isAuthenticated,
     notifications,
     unreadNotificationsCount,
@@ -71,6 +71,7 @@ export default function NotificationsPage() {
     markAllNotificationsRead,
     openAuthModal,
   } = useSocialStore();
+  const nowMs = useNow(60_000);
   const [filter, setFilter] = useState<"all" | "unread">("all");
 
   // Auto-mark notifications as read as soon as the user opens or views this tab

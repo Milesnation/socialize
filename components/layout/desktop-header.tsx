@@ -48,7 +48,7 @@ export function DesktopHeader() {
   };
 
   return (
-    <header className="sticky top-0 z-30 hidden h-16 border-b border-border/80 bg-card/90 backdrop-blur-md md:block">
+    <header className="sticky top-0 z-30 hidden h-16 border-b border-border/80 bg-card md:block">
       <div className="mx-auto flex h-full max-w-[1320px] items-center justify-between gap-4 px-5">
         {/* Left: Brand */}
         <div className="flex w-[240px] shrink-0 items-center">

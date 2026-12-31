@@ -97,31 +97,31 @@ export function PostImageGrid({
         })}
       </div>
 
-      {/* Lightbox */}
-      <Dialog
-        open={activeIndex !== null}
-        onOpenChange={(open) => {
-          if (!open) setActiveIndex(null);
-        }}
-      >
-        <DialogContent
-          showCloseButton={false}
-          className="max-w-4xl border-none bg-black/95 p-0 text-white shadow-2xl sm:max-w-4xl"
+      {/* Lightbox (mounted only when a photo is opened) */}
+      {activeIndex !== null && sorted[activeIndex] && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setActiveIndex(null);
+          }}
         >
-          <DialogTitle className="sr-only">Image preview</DialogTitle>
-          {activeIndex !== null && sorted[activeIndex] && (
+          <DialogContent
+            showCloseButton={false}
+            className="max-w-4xl border-none bg-black/95 p-0 text-white shadow-2xl sm:max-w-4xl"
+          >
+            <DialogTitle className="sr-only">Image preview</DialogTitle>
             <div className="relative flex items-center justify-center p-4 sm:p-6">
               <button
                 type="button"
                 onClick={() => setActiveIndex(null)}
                 aria-label="Close image preview"
-                className="absolute top-3 right-3 z-20 inline-flex size-9 items-center justify-center rounded-full bg-white/15 text-white backdrop-blur-sm transition-colors hover:bg-white/25"
+                className="absolute top-3 right-3 z-20 inline-flex size-9 items-center justify-center rounded-full bg-white/15 text-white transition-colors hover:bg-white/25"
               >
                 <X className="size-5" />
               </button>
 
               {count > 1 && (
-                <span className="absolute top-4 left-4 z-20 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold tabular-nums backdrop-blur-sm">
+                <span className="absolute top-4 left-4 z-20 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold tabular-nums">
                   {activeIndex + 1} / {count}
                 </span>
               )}
@@ -131,7 +131,7 @@ export function PostImageGrid({
                   type="button"
                   onClick={handlePrev}
                   aria-label="Previous image"
-                  className="absolute left-3 z-20 inline-flex size-10 items-center justify-center rounded-full bg-white/15 text-white backdrop-blur-sm transition-colors hover:bg-white/25"
+                  className="absolute left-3 z-20 inline-flex size-10 items-center justify-center rounded-full bg-white/15 text-white transition-colors hover:bg-white/25"
                 >
                   <ChevronLeft className="size-5" />
                 </button>
@@ -152,15 +152,15 @@ export function PostImageGrid({
                   type="button"
                   onClick={handleNext}
                   aria-label="Next image"
-                  className="absolute right-3 z-20 inline-flex size-10 items-center justify-center rounded-full bg-white/15 text-white backdrop-blur-sm transition-colors hover:bg-white/25"
+                  className="absolute right-3 z-20 inline-flex size-10 items-center justify-center rounded-full bg-white/15 text-white transition-colors hover:bg-white/25"
                 >
                   <ChevronRight className="size-5" />
                 </button>
               )}
             </div>
-          )}
-        </DialogContent>
-      </Dialog>
+          </DialogContent>
+        </Dialog>
+      )}
     </>
   );
 }

@@ -208,7 +208,7 @@ export function VoiceNoteRecorder({
             style={{
               transform: `scaleY(${Math.max(0.2, Math.min(1, val / 100))})`,
             }}
-            className="h-full w-1 flex-1 origin-center rounded-full bg-rose-500/80 transition-transform duration-150 will-change-transform motion-reduce:transition-none"
+            className="h-full w-1 flex-1 origin-center rounded-full bg-rose-500/80 transition-transform duration-150 motion-reduce:transition-none"
           />
         ))}
       </div>

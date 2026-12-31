@@ -1,8 +1,9 @@
+import React, { Suspense } from "react";
 import type { Metadata, Viewport } from "next";
 import { Geist_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import { AppProviders } from "@/components/providers/app-providers";
 import { AppShell } from "@/components/layout/app-shell";
-import { loadCachedPublicBootstrap } from "@/lib/queries/bootstrap";
+import { ServerBootstrapStream } from "@/components/providers/server-bootstrap";
 import "./globals.css";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
@@ -22,8 +23,6 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  // Light is the default theme; ThemeColorSync updates this at runtime
-  // when the user picks Dark (or System on a dark device).
   themeColor: "#f3f6fa",
 };
 
@@ -69,13 +68,11 @@ export const metadata: Metadata = {
   },
 };
 
-export default async function RootLayout({
+export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const initialData = await loadCachedPublicBootstrap().catch(() => null);
-
   return (
     <html
       lang="en"
@@ -83,7 +80,14 @@ export default async function RootLayout({
       className={`${plusJakartaSans.variable} ${geistMono.variable} h-full`}
     >
       <body className="min-h-full font-sans antialiased">
-        <AppProviders initialData={initialData}>
+        <AppProviders
+          expectServerStream
+          bootstrapSlot={
+            <Suspense fallback={null}>
+              <ServerBootstrapStream />
+            </Suspense>
+          }
+        >
           <AppShell>{children}</AppShell>
         </AppProviders>
       </body>

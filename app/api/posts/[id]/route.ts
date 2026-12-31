@@ -1,3 +1,4 @@
+import { revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth/session";
@@ -110,6 +111,7 @@ export async function PATCH(
   });
 
   await Promise.all(removedKeys.map((key) => deleteObject(key)));
+  revalidateTag("public-bootstrap", "max");
 
   const resolvedImages = await Promise.all(
     updated.images.map(async (img) => ({
@@ -153,6 +155,7 @@ export async function DELETE(
 
   await prisma.post.delete({ where: { id } });
   await Promise.all(existing.images.map((img) => deleteObject(img.objectKey)));
+  revalidateTag("public-bootstrap", "max");
 
   return NextResponse.json({ deleted: true, id });
 }

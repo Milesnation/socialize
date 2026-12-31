@@ -1,3 +1,4 @@
+import { revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth/session";
@@ -117,6 +118,7 @@ export async function PATCH(request: Request) {
 
   if (oldAvatarKey) await deleteObject(oldAvatarKey);
   if (oldBannerKey) await deleteObject(oldBannerKey);
+  revalidateTag("public-bootstrap", "max");
 
   return NextResponse.json({
     user: {

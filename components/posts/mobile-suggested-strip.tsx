@@ -1,28 +1,110 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
-import { Check, Plus, RefreshCw } from "lucide-react";
-import { UserAvatar } from "@/components/ui/user-avatar";
+import { Check, RefreshCw, UserPlus } from "lucide-react";
 import { useSocialStore } from "@/components/providers/social-store";
+import { getInitials } from "@/lib/format";
+import { getOptimizedMediaUrl } from "@/lib/media-url";
 import type { UserProfile } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 interface MobileSuggestedStripProps {
-  /** Index of this inline timeline shelf (0 after post 5, 1 after post 10, etc.) */
+  /** Index of this inline timeline shelf (0 after post 10, 1 after post 20, etc.) */
   slotIndex?: number;
 }
 
+function SuggestedPersonCard({
+  user,
+  priority,
+  onToggleFollow,
+}: {
+  user: UserProfile;
+  priority: boolean;
+  onToggleFollow: (userId: string) => void;
+}) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const optimizedAvatar = getOptimizedMediaUrl(user.avatarUrl, 256, 78);
+  const showImage = Boolean(optimizedAvatar) && failedSrc !== optimizedAvatar;
+
+  return (
+    <div className="flex w-[136px] shrink-0 flex-col overflow-hidden rounded-2xl border border-border/70 bg-card shadow-xs">
+      {/* Large Facebook-style profile picture only (no cover image, no duplicate mini avatar) */}
+      <Link
+        href={`/profile/${user.username}`}
+        aria-label={`View ${user.name}'s profile`}
+        className="relative block aspect-square w-full overflow-hidden bg-gradient-to-br from-sky-100 to-blue-100 dark:from-zinc-800 dark:to-zinc-950"
+      >
+        {showImage && optimizedAvatar ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={optimizedAvatar}
+            alt={user.name}
+            referrerPolicy="no-referrer"
+            onError={() => setFailedSrc(optimizedAvatar)}
+            loading={priority ? "eager" : "lazy"}
+            decoding="async"
+            fetchPriority={priority ? "high" : "auto"}
+            className="size-full object-cover transition-transform duration-300 hover:scale-[1.03]"
+          />
+        ) : (
+          <div className="flex size-full items-center justify-center text-xl font-bold text-primary select-none">
+            {getInitials(user.name)}
+          </div>
+        )}
+      </Link>
+
+      {/* Name, handle & Follow button */}
+      <div className="flex flex-1 flex-col justify-between gap-2 p-2.5">
+        <Link href={`/profile/${user.username}`} className="min-w-0 text-left">
+          <p className="truncate text-[13px] font-bold leading-tight text-foreground">
+            {user.name}
+          </p>
+          <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+            @{user.username}
+          </p>
+        </Link>
+
+        <button
+          type="button"
+          onClick={() => onToggleFollow(user.id)}
+          aria-pressed={Boolean(user.isFollowing)}
+          className={cn(
+            "inline-flex h-8 w-full items-center justify-center gap-1 rounded-xl text-xs font-semibold transition-colors",
+            user.isFollowing
+              ? "bg-muted text-foreground hover:bg-muted/80"
+              : "bg-primary text-primary-foreground shadow-xs shadow-primary/20 hover:bg-primary/90"
+          )}
+        >
+          {user.isFollowing ? (
+            <>
+              <Check className="size-3.5 stroke-[2.5]" />
+              Following
+            </>
+          ) : (
+            <>
+              <UserPlus className="size-3.5" />
+              {user.followsYou ? "Follow back" : "Follow"}
+            </>
+          )}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /**
- * Dynamic inline Suggested People shelf inserted into the timeline every 5 posts
- * on viewports without the right sidebar. Fetches randomized unfollowed users
- * directly from PostgreSQL on mount and whenever Shuffle is tapped.
+ * Dynamic inline Suggested People shelf inserted into the timeline every 10 posts
+ * on viewports without the right sidebar. Shows clean Facebook-style profile
+ * picture cards using randomized unfollowed users from PostgreSQL.
  */
 export function MobileSuggestedStrip({
   slotIndex = 0,
 }: MobileSuggestedStripProps) {
-  const { currentUser, users, toggleFollow } = useSocialStore();
-  const [fetchedUsers, setFetchedUsers] = useState<UserProfile[]>([]);
+  const { currentUser, users, suggestedPool, toggleFollow } = useSocialStore();
+  const [shuffledUsers, setShuffledUsers] = useState<UserProfile[] | null>(
+    null
+  );
   const [shuffling, setShuffling] = useState(false);
 
   const loadRandomUsers = useCallback(async () => {
@@ -35,7 +117,7 @@ export function MobileSuggestedStrip({
       if (!res.ok) return;
       const data = (await res.json()) as { users?: UserProfile[] };
       if (Array.isArray(data.users)) {
-        setFetchedUsers(data.users);
+        setShuffledUsers(data.users);
       }
     } catch {
       // ignore transient errors
@@ -44,37 +126,25 @@ export function MobileSuggestedStrip({
     }
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/api/users/suggested?limit=6", {
-      cache: "no-store",
-      credentials: "same-origin",
-    })
-      .then((res) =>
-        res.ok ? (res.json() as Promise<{ users?: UserProfile[] }>) : null
-      )
-      .then((data) => {
-        if (!cancelled && Array.isArray(data?.users)) {
-          setFetchedUsers(data.users);
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [currentUser?.id, slotIndex]);
-
   const slotUsers = useMemo(() => {
     const liveFollowById = new Map(
       users.map((u) => [u.id, Boolean(u.isFollowing)])
     );
-    return fetchedUsers
+    const baseList = shuffledUsers
+      ? shuffledUsers
+      : suggestedPool.length > 0
+      ? Array.from(
+          { length: Math.min(6, suggestedPool.length) },
+          (_, i) => suggestedPool[(slotIndex * 6 + i) % suggestedPool.length]
+        )
+      : [];
+    return baseList
       .filter((u) => u.id !== currentUser?.id)
       .map((u) => ({
         ...u,
         isFollowing: liveFollowById.get(u.id) ?? Boolean(u.isFollowing),
       }));
-  }, [currentUser?.id, fetchedUsers, users]);
+  }, [currentUser?.id, shuffledUsers, slotIndex, suggestedPool, users]);
 
   if (slotUsers.length === 0) return null;
 
@@ -104,72 +174,13 @@ export function MobileSuggestedStrip({
       </div>
 
       <div className="no-scrollbar flex items-stretch gap-2.5 overflow-x-auto pb-0.5">
-        {slotUsers.map((user) => (
-          <div
+        {slotUsers.map((user, idx) => (
+          <SuggestedPersonCard
             key={user.id}
-            className="relative flex h-[116px] w-[100px] shrink-0 flex-col justify-between overflow-hidden rounded-2xl border border-border/60 bg-card shadow-xs"
-          >
-            {user.bannerUrl && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={user.bannerUrl}
-                alt=""
-                aria-hidden="true"
-                className="absolute inset-0 size-full object-cover"
-              />
-            )}
-            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/35 to-slate-950/15" />
-
-            <div className="relative z-10 flex items-start justify-between p-2">
-              <Link
-                href={`/profile/${user.username}`}
-                aria-label={`View ${user.name}'s profile`}
-              >
-                <UserAvatar
-                  src={user.avatarUrl}
-                  name={user.name}
-                  size="xs"
-                  className="ring-2 ring-white/90"
-                />
-              </Link>
-              <button
-                type="button"
-                onClick={() => toggleFollow(user.id)}
-                aria-pressed={Boolean(user.isFollowing)}
-                aria-label={
-                  user.isFollowing
-                    ? `Unfollow ${user.name}`
-                    : user.followsYou
-                    ? `Follow ${user.name} back`
-                    : `Follow ${user.name}`
-                }
-                className={cn(
-                  "inline-flex size-6 items-center justify-center rounded-full backdrop-blur-md transition-colors",
-                  user.isFollowing
-                    ? "bg-emerald-500 text-white"
-                    : "bg-white/25 text-white hover:bg-primary"
-                )}
-              >
-                {user.isFollowing ? (
-                  <Check className="size-3.5 stroke-[2.5]" />
-                ) : (
-                  <Plus className="size-3.5 stroke-[2.5]" />
-                )}
-              </button>
-            </div>
-
-            <Link
-              href={`/profile/${user.username}`}
-              className="relative z-10 px-2 pb-2 text-left"
-            >
-              <p className="truncate text-[11px] font-bold text-white drop-shadow-xs">
-                {user.name.split(" ")[0]}
-              </p>
-              <p className="truncate text-[10px] text-white/80">
-                @{user.username}
-              </p>
-            </Link>
-          </div>
+            user={user}
+            priority={idx < 4}
+            onToggleFollow={toggleFollow}
+          />
         ))}
       </div>
     </section>

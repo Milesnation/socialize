@@ -15,6 +15,7 @@ import {
 import { toast } from "sonner";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { getStoryGradientClass } from "@/components/stories/story-gradients";
+import { getOptimizedMediaUrl } from "@/lib/media-url";
 import { useSocialStore } from "@/components/providers/social-store";
 import { useMessengerStore } from "@/components/providers/messenger-store";
 import { formatPostTimestamp } from "@/lib/format";
@@ -221,8 +222,13 @@ export function StoryViewer({
         {activeStory.mediaUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            src={activeStory.mediaUrl}
+            src={
+              getOptimizedMediaUrl(activeStory.mediaUrl, 1200, 82) ??
+              activeStory.mediaUrl
+            }
             alt={activeStory.caption || `${activeStory.author.name}'s story`}
+            decoding="async"
+            fetchPriority="high"
             className="absolute inset-0 size-full object-cover"
           />
         ) : (

@@ -1,12 +1,17 @@
 import { connection, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth/session";
-import { loadBootstrapData } from "@/lib/queries/bootstrap";
+import {
+  loadBootstrapData,
+  loadCachedPublicBootstrap,
+} from "@/lib/queries/bootstrap";
 
 export async function GET() {
   await connection();
   try {
     const viewer = await getSessionUser();
-    const payload = await loadBootstrapData(viewer?.id ?? null);
+    const payload = viewer
+      ? await loadBootstrapData(viewer.id)
+      : await loadCachedPublicBootstrap();
     return NextResponse.json(payload, {
       headers: { "Cache-Control": "private, no-store" },
     });

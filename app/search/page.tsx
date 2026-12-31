@@ -127,7 +127,7 @@ function SearchContent() {
         )
       ) : matchingUsers.length > 0 ? (
         <div className="flex flex-col gap-3">
-          {matchingUsers.map((user) => {
+          {matchingUsers.map((user, idx) => {
             const isSelf = currentUser?.id === user.id;
             return (
               <div
@@ -142,6 +142,7 @@ function SearchContent() {
                     src={user.avatarUrl}
                     name={user.name}
                     size="lg"
+                    priority={idx < 8}
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-x-1.5">

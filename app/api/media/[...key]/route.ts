@@ -1,4 +1,6 @@
 import { connection, NextResponse } from "next/server";
+import { addCacheTag } from "@vercel/functions";
+import sharp from "sharp";
 import { getSessionUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
 import { isOwnedStorageKey, isPublicMediaKey } from "@/lib/security";
@@ -10,6 +12,25 @@ const SAFE_IMAGE_CONTENT_TYPES = new Set([
   "image/webp",
   "image/gif",
 ]);
+
+const ALLOWED_WIDTHS = [96, 160, 256, 480, 800, 1200] as const;
+
+function snapAllowedWidth(raw: string | null): number | null {
+  if (!raw) return null;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) return null;
+  for (const w of ALLOWED_WIDTHS) {
+    if (parsed <= w) return w;
+  }
+  return ALLOWED_WIDTHS[ALLOWED_WIDTHS.length - 1];
+}
+
+function parseQuality(raw: string | null): number {
+  if (!raw) return 78;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed)) return 78;
+  return Math.max(50, Math.min(85, parsed));
+}
 
 function inferSafeImageContentType(key: string, fallback?: string): string {
   const baseFallback = fallback?.split(";")[0]?.trim().toLowerCase();
@@ -31,57 +52,85 @@ function inferSafeImageContentType(key: string, fallback?: string): string {
   }
 }
 
+type MediaAuthResult =
+  | { access: "public"; maxEdgeSeconds: number; staleSeconds: number }
+  | { access: "owner-draft" }
+  | { access: "denied" };
+
 async function authorizeMediaKey(
   folder: string,
   objectKey: string
-): Promise<"public" | "owner-draft" | "denied"> {
+): Promise<MediaAuthResult> {
   const now = new Date();
-  let isActivePublic = false;
 
   if (folder === "posts") {
     const ref = await prisma.postImage.findFirst({
       where: { objectKey },
       select: { id: true },
     });
-    isActivePublic = Boolean(ref);
+    if (ref) {
+      return { access: "public", maxEdgeSeconds: 86400, staleSeconds: 604800 };
+    }
   } else if (folder === "avatars") {
     const ref = await prisma.user.findFirst({
       where: { avatarKey: objectKey },
       select: { id: true },
     });
-    isActivePublic = Boolean(ref);
+    if (ref) {
+      return { access: "public", maxEdgeSeconds: 86400, staleSeconds: 604800 };
+    }
   } else if (folder === "banners") {
     const ref = await prisma.user.findFirst({
       where: { bannerKey: objectKey },
       select: { id: true },
     });
-    isActivePublic = Boolean(ref);
+    if (ref) {
+      return { access: "public", maxEdgeSeconds: 86400, staleSeconds: 604800 };
+    }
   } else if (folder === "stories") {
     const story = await prisma.story.findFirst({
       where: { mediaKey: objectKey },
       select: { id: true, expiresAt: true },
     });
     if (story) {
-      return story.expiresAt > now ? "public" : "denied";
+      const remainingSec = Math.floor(
+        (story.expiresAt.getTime() - now.getTime()) / 1000
+      );
+      if (remainingSec <= 0) return { access: "denied" };
+      // Clamp CDN TTL to the story's remaining 24h lifetime with zero stale grace
+      return {
+        access: "public",
+        maxEdgeSeconds: Math.min(86400, remainingSec),
+        staleSeconds: 0,
+      };
     }
-  }
-
-  if (isActivePublic) {
-    return "public";
   }
 
   // Unattached draft uploads (e.g. composer/profile preview before submit)
   // are only accessible to their authenticated uploader.
   const viewer = await getSessionUser();
   if (viewer && isOwnedStorageKey(objectKey, viewer.id)) {
-    return "owner-draft";
+    return { access: "owner-draft" };
   }
 
-  return "denied";
+  return { access: "denied" };
+}
+
+async function readStreamToBuffer(
+  stream: ReadableStream<Uint8Array>
+): Promise<Buffer> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) chunks.push(value);
+  }
+  return Buffer.concat(chunks);
 }
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ key: string[] }> }
 ) {
   await connection();
@@ -96,30 +145,96 @@ export async function GET(
   }
 
   const folder = segments[0]?.toLowerCase() ?? "";
-  const access = await authorizeMediaKey(folder, objectKey);
-  if (access === "denied") {
+  const authResult = await authorizeMediaKey(folder, objectKey);
+  if (authResult.access === "denied") {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
+  const { searchParams } = new URL(request.url);
+  const targetWidth = snapAllowedWidth(searchParams.get("w"));
+  const quality = parseQuality(searchParams.get("q"));
+  const acceptsWebp = (request.headers.get("accept") ?? "").includes(
+    "image/webp"
+  );
+
   try {
     const stored = await downloadObject(objectKey);
-    const contentType = inferSafeImageContentType(objectKey, stored.contentType);
-    const cacheControl =
-      access === "public"
-        ? "private, max-age=300, must-revalidate"
-        : "private, no-store";
+    let contentType = inferSafeImageContentType(objectKey, stored.contentType);
+    const shouldOptimize =
+      contentType !== "image/gif" &&
+      (targetWidth !== null ||
+        (acceptsWebp && contentType !== "image/webp"));
+
+    let body: BodyInit;
+    let contentLength: number | undefined =
+      typeof stored.size === "number" && stored.size > 0
+        ? stored.size
+        : undefined;
+
+    if (shouldOptimize) {
+      const inputBuffer = await readStreamToBuffer(
+        stored.stream() as ReadableStream<Uint8Array>
+      );
+      try {
+        let pipeline = sharp(inputBuffer, { failOn: "none" }).rotate();
+        if (targetWidth) {
+          pipeline = pipeline.resize({
+            width: targetWidth,
+            withoutEnlargement: true,
+          });
+        }
+        const outBuffer = acceptsWebp
+          ? await pipeline.webp({ quality, effort: 3 }).toBuffer()
+          : await pipeline
+              .jpeg({ quality, mozjpeg: true, progressive: true })
+              .toBuffer();
+
+        contentType = acceptsWebp ? "image/webp" : "image/jpeg";
+        body = new Uint8Array(outBuffer);
+        contentLength = outBuffer.byteLength;
+      } catch (transformErr) {
+        console.warn("[GET /api/media sharp fallback]", objectKey, transformErr);
+        body = new Uint8Array(inputBuffer);
+        contentLength = inputBuffer.byteLength;
+      }
+    } else {
+      body = stored.stream();
+    }
 
     const headers = new Headers({
       "Content-Type": contentType,
-      "Cache-Control": cacheControl,
       "Content-Security-Policy": "default-src 'none'; sandbox",
       "X-Content-Type-Options": "nosniff",
+      Vary: "Accept",
     });
-    if (typeof stored.size === "number" && stored.size > 0) {
-      headers.set("Content-Length", String(stored.size));
+
+    if (authResult.access === "public") {
+      const cacheTag = `media:${objectKey}`;
+      await addCacheTag(cacheTag).catch(() => undefined);
+      headers.set("Vercel-Cache-Tag", cacheTag);
+
+      const browserMaxAge = Math.min(3600, authResult.maxEdgeSeconds);
+      const swrPart =
+        authResult.staleSeconds > 0
+          ? `, stale-while-revalidate=${authResult.staleSeconds}`
+          : "";
+      headers.set(
+        "Cache-Control",
+        `public, max-age=${browserMaxAge}${swrPart}`
+      );
+      headers.set(
+        "Vercel-CDN-Cache-Control",
+        `public, s-maxage=${authResult.maxEdgeSeconds}${swrPart}`
+      );
+    } else {
+      headers.set("Cache-Control", "private, no-store");
     }
 
-    return new Response(stored.stream(), {
+    if (typeof contentLength === "number" && contentLength > 0) {
+      headers.set("Content-Length", String(contentLength));
+    }
+
+    return new Response(body, {
       status: 200,
       headers,
     });

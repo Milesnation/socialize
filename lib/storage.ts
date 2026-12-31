@@ -1,4 +1,5 @@
 import "server-only";
+import { dangerouslyDeleteByTag } from "@vercel/functions";
 import { Files } from "files-sdk";
 import { neon } from "files-sdk/neon";
 import { isPublicMediaKey } from "@/lib/security";
@@ -89,6 +90,9 @@ export async function deleteObject(key: string): Promise<void> {
     await files.delete(key);
   } catch (err) {
     console.error("[storage deleteObject failed]", key, err);
+  }
+  if (isPublicMediaKey(key)) {
+    await dangerouslyDeleteByTag(`media:${key}`).catch(() => undefined);
   }
 }
 

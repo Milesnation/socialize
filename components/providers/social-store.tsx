@@ -81,7 +81,7 @@ function parseValidRealtimeUrl(raw: string | null | undefined): string | null {
   return null;
 }
 
-interface BootstrapResponse {
+export interface InitialBootstrapData {
   currentUserId: string | null;
   realtimeUrl?: string | null;
   users: UserProfile[];
@@ -92,6 +92,8 @@ interface BootstrapResponse {
   conversations: ConversationDTO[];
   messages: MessageDTO[];
 }
+
+type BootstrapResponse = InitialBootstrapData;
 
 interface SocialStoreValue {
   nowMs: number;
@@ -111,6 +113,7 @@ interface SocialStoreValue {
   unreadNotificationsCount: number;
   devices: ActiveSessionDevice[];
   suggestedUsers: UserProfile[];
+  suggestedPool: UserProfile[];
   realtimeUrl: string | null;
   realtimeStatus: string;
   setRealtimeStatus: (status: string) => void;
@@ -171,24 +174,42 @@ const SocialStoreContext = createContext<SocialStoreValue | null>(null);
 
 export function SocialStoreProvider({
   children,
+  initialData,
 }: {
   children: React.ReactNode;
+  initialData?: InitialBootstrapData | null;
 }) {
   const [nowMs, setNowMs] = useState<number>(SSR_BASELINE_MS);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [loading, setLoading] = useState<boolean>(!initialData);
   const [bootstrapError, setBootstrapError] = useState<boolean>(false);
-  const [users, setUsers] = useState<UserProfile[]>([]);
-  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
-  const [posts, setPosts] = useState<PostDTO[]>([]);
-  const [stories, setStories] = useState<StoryDTO[]>([]);
-  const [comments, setComments] = useState<CommentDTO[]>([]);
-  const [notifications, setNotifications] = useState<NotificationDTO[]>([]);
-  const [conversations, setConversations] = useState<ConversationDTO[]>([]);
-  const [messages, setMessages] = useState<MessageDTO[]>([]);
+  const [users, setUsers] = useState<UserProfile[]>(
+    () => initialData?.users ?? []
+  );
+  const [currentUserId, setCurrentUserId] = useState<string | null>(
+    () => initialData?.currentUserId ?? null
+  );
+  const [posts, setPosts] = useState<PostDTO[]>(() => initialData?.posts ?? []);
+  const [stories, setStories] = useState<StoryDTO[]>(
+    () => initialData?.stories ?? []
+  );
+  const [comments, setComments] = useState<CommentDTO[]>(
+    () => initialData?.comments ?? []
+  );
+  const [notifications, setNotifications] = useState<NotificationDTO[]>(
+    () => initialData?.notifications ?? []
+  );
+  const [conversations, setConversations] = useState<ConversationDTO[]>(
+    () => initialData?.conversations ?? []
+  );
+  const [messages, setMessages] = useState<MessageDTO[]>(
+    () => initialData?.messages ?? []
+  );
   const [devices, setDevices] = useState<ActiveSessionDevice[]>([]);
   const [randomSuggested, setRandomSuggested] = useState<UserProfile[]>([]);
-  const [realtimeUrl, setRealtimeUrl] = useState<string | null>(() =>
-    parseValidRealtimeUrl(process.env.NEXT_PUBLIC_NEON_REALTIME_URL)
+  const [realtimeUrl, setRealtimeUrl] = useState<string | null>(
+    () =>
+      parseValidRealtimeUrl(initialData?.realtimeUrl) ??
+      parseValidRealtimeUrl(process.env.NEXT_PUBLIC_NEON_REALTIME_URL)
   );
   const [realtimeStatus, setRealtimeStatus] = useState("connecting");
   const [composerOpen, setComposerOpen] = useState(false);
@@ -198,6 +219,7 @@ export function SocialStoreProvider({
   );
   const [authPromptReason, setAuthPromptReason] = useState("");
 
+  const hasInitialDataRef = useRef(Boolean(initialData));
   const fetchingRef = useRef(false);
   const pendingRefreshRef = useRef(false);
   const lastFetchedAtRef = useRef(0);
@@ -278,7 +300,7 @@ export function SocialStoreProvider({
     let cancelled = false;
 
     const cached = readBootstrapCache();
-    if (cached) {
+    if (cached && (!hasInitialDataRef.current || cached.currentUserId !== null)) {
       queueMicrotask(() => {
         if (cancelled) return;
         applyBootstrap(cached, { persist: false });
@@ -453,7 +475,7 @@ export function SocialStoreProvider({
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/users/suggested?limit=6", {
+    fetch("/api/users/suggested?limit=12", {
       cache: "no-store",
       credentials: "same-origin",
     })
@@ -471,20 +493,26 @@ export function SocialStoreProvider({
     };
   }, [currentUserId]);
 
-  const suggestedUsers = useMemo(() => {
+  const suggestedPool = useMemo(() => {
     const followedMap = new Map(users.map((u) => [u.id, Boolean(u.isFollowing)]));
     if (randomSuggested.length > 0) {
       return randomSuggested
         .filter((u) => u.id !== currentUserId && !followedMap.get(u.id))
-        .slice(0, 4);
+        .map((u) => ({
+          ...u,
+          isFollowing: followedMap.get(u.id) ?? Boolean(u.isFollowing),
+        }));
     }
-    return users
-      .filter((u) => u.id !== currentUserId && !u.isFollowing)
-      .slice(0, 4);
+    return users.filter((u) => u.id !== currentUserId && !u.isFollowing);
   }, [currentUserId, randomSuggested, users]);
 
+  const suggestedUsers = useMemo(
+    () => suggestedPool.slice(0, 4),
+    [suggestedPool]
+  );
+
   const shuffleSuggestedUsers = useCallback(() => {
-    void fetchSuggestedUsers(6);
+    void fetchSuggestedUsers(12);
   }, [fetchSuggestedUsers]);
 
   const signOut = useCallback(async () => {
@@ -1313,6 +1341,7 @@ export function SocialStoreProvider({
     unreadNotificationsCount,
     devices: currentUserId ? devices : [],
     suggestedUsers,
+    suggestedPool,
     realtimeUrl,
     realtimeStatus,
     setRealtimeStatus,

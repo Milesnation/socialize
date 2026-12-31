@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { getOptimizedMediaUrl } from "@/lib/media-url";
 import type { PostImageItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -78,7 +79,13 @@ export function PostImageGrid({
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={img.url}
+                src={
+                  getOptimizedMediaUrl(
+                    img.url,
+                    count === 1 ? 800 : 480,
+                    count === 1 ? 78 : 76
+                  ) ?? img.url
+                }
                 alt={img.alt || `Post photo ${idx + 1}`}
                 className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
                 loading={priority ? "eager" : "lazy"}
@@ -132,7 +139,10 @@ export function PostImageGrid({
 
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={sorted[activeIndex].url}
+                src={
+                  getOptimizedMediaUrl(sorted[activeIndex].url, 1200, 82) ??
+                  sorted[activeIndex].url
+                }
                 alt={sorted[activeIndex].alt || "Full size image"}
                 className="max-h-[82vh] max-w-full rounded-xl object-contain"
               />

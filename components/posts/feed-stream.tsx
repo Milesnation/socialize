@@ -180,8 +180,8 @@ export function FeedStream() {
           {visiblePosts.map((post, idx) => (
             <React.Fragment key={post.id}>
               <PostCard post={post} priority={idx < 2} />
-              {(idx + 1) % 5 === 0 && (
-                <MobileSuggestedStrip slotIndex={Math.floor((idx + 1) / 5) - 1} />
+              {(idx + 1) % 10 === 0 && (
+                <MobileSuggestedStrip slotIndex={Math.floor((idx + 1) / 10) - 1} />
               )}
             </React.Fragment>
           ))}

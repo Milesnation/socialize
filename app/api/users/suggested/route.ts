@@ -1,9 +1,26 @@
 import { connection, NextResponse } from "next/server";
-import { Prisma } from "@prisma/client";
 import { getSessionUser } from "@/lib/auth/session";
-import { prisma } from "@/lib/prisma";
+import { pgPool } from "@/lib/prisma";
 import { resolveStoredMediaUrl } from "@/lib/storage";
 import type { UserProfile } from "@/lib/types";
+
+interface SuggestedUserRow {
+  id: string;
+  username: string;
+  name: string;
+  bio: string | null;
+  location: string | null;
+  website: string | null;
+  avatarUrl: string | null;
+  avatarKey: string | null;
+  bannerUrl: string | null;
+  bannerKey: string | null;
+  createdAt: Date;
+  followersCount: number;
+  followingCount: number;
+  postsCount: number;
+  followsYou: boolean;
+}
 
 export async function GET(request: Request) {
   await connection();
@@ -17,77 +34,68 @@ export async function GET(request: Request) {
       ? Math.max(1, Math.min(20, rawLimit))
       : 6;
 
-    const viewerFollows = viewerId
-      ? await prisma.follow.findMany({
-          where: { followerId: viewerId },
-          select: { followingId: true },
-        })
-      : [];
-
-    const excludeIds = new Set<string>();
-    if (viewerId) excludeIds.add(viewerId);
-    for (const f of viewerFollows) excludeIds.add(f.followingId);
-
-    const excludedArray = Array.from(excludeIds);
-
-    // Fetch random eligible user IDs directly from PostgreSQL
-    const randomRows =
-      excludedArray.length > 0
-        ? await prisma.$queryRaw<Array<{ id: string }>>`
-            SELECT "id"
-            FROM "User"
-            WHERE "id" NOT IN (${Prisma.join(excludedArray)})
-            ORDER BY RANDOM()
-            LIMIT ${limit}
+    // Single round-trip PostgreSQL query: excludes viewer & already-followed
+    // users, picks random rows, and returns counts + followsYou in one pass.
+    const result = viewerId
+      ? await pgPool.query<SuggestedUserRow>(
           `
-        : await prisma.$queryRaw<Array<{ id: string }>>`
-            SELECT "id"
-            FROM "User"
+            SELECT
+              u."id",
+              u."username",
+              u."name",
+              u."bio",
+              u."location",
+              u."website",
+              u."avatarUrl",
+              u."avatarKey",
+              u."bannerUrl",
+              u."bannerKey",
+              u."createdAt",
+              (SELECT COUNT(*)::int FROM "Follow" f WHERE f."followingId" = u."id") AS "followersCount",
+              (SELECT COUNT(*)::int FROM "Follow" f WHERE f."followerId" = u."id") AS "followingCount",
+              (SELECT COUNT(*)::int FROM "Post" p WHERE p."authorId" = u."id") AS "postsCount",
+              EXISTS (
+                SELECT 1 FROM "Follow" f
+                WHERE f."followerId" = u."id" AND f."followingId" = $1
+              ) AS "followsYou"
+            FROM "User" u
+            WHERE u."id" <> $1
+              AND NOT EXISTS (
+                SELECT 1 FROM "Follow" f
+                WHERE f."followerId" = $1 AND f."followingId" = u."id"
+              )
             ORDER BY RANDOM()
-            LIMIT ${limit}
-          `;
-
-    const randomIds = randomRows.map((r) => r.id);
-    if (randomIds.length === 0) {
-      return NextResponse.json(
-        { users: [] },
-        { headers: { "Cache-Control": "private, no-store" } }
-      );
-    }
-
-    const [dbUsers, viewerFollowers] = await Promise.all([
-      prisma.user.findMany({
-        where: { id: { in: randomIds } },
-        include: {
-          _count: {
-            select: {
-              followers: true,
-              following: true,
-              posts: true,
-            },
-          },
-        },
-      }),
-      viewerId
-        ? prisma.follow.findMany({
-            where: {
-              followingId: viewerId,
-              followerId: { in: randomIds },
-            },
-            select: { followerId: true },
-          })
-        : Promise.resolve([]),
-    ]);
-
-    const followerSet = new Set(viewerFollowers.map((f) => f.followerId));
-
-    const byId = new Map(dbUsers.map((u) => [u.id, u]));
-    const ordered = randomIds
-      .map((id) => byId.get(id))
-      .filter((u): u is NonNullable<typeof u> => Boolean(u));
+            LIMIT $2
+          `,
+          [viewerId, limit]
+        )
+      : await pgPool.query<SuggestedUserRow>(
+          `
+            SELECT
+              u."id",
+              u."username",
+              u."name",
+              u."bio",
+              u."location",
+              u."website",
+              u."avatarUrl",
+              u."avatarKey",
+              u."bannerUrl",
+              u."bannerKey",
+              u."createdAt",
+              (SELECT COUNT(*)::int FROM "Follow" f WHERE f."followingId" = u."id") AS "followersCount",
+              (SELECT COUNT(*)::int FROM "Follow" f WHERE f."followerId" = u."id") AS "followingCount",
+              (SELECT COUNT(*)::int FROM "Post" p WHERE p."authorId" = u."id") AS "postsCount",
+              FALSE AS "followsYou"
+            FROM "User" u
+            ORDER BY RANDOM()
+            LIMIT $1
+          `,
+          [limit]
+        );
 
     const users: UserProfile[] = await Promise.all(
-      ordered.map(async (u) => ({
+      result.rows.map(async (u) => ({
         id: u.id,
         username: u.username,
         name: u.name,
@@ -97,12 +105,15 @@ export async function GET(request: Request) {
         website: u.website,
         avatarUrl: await resolveStoredMediaUrl(u.avatarUrl, u.avatarKey),
         bannerUrl: await resolveStoredMediaUrl(u.bannerUrl, u.bannerKey),
-        createdAt: u.createdAt.toISOString(),
-        followersCount: u._count.followers,
-        followingCount: u._count.following,
-        postsCount: u._count.posts,
+        createdAt:
+          u.createdAt instanceof Date
+            ? u.createdAt.toISOString()
+            : new Date(u.createdAt).toISOString(),
+        followersCount: u.followersCount,
+        followingCount: u.followingCount,
+        postsCount: u.postsCount,
         isFollowing: false,
-        followsYou: followerSet.has(u.id),
+        followsYou: Boolean(u.followsYou),
       }))
     );
 

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import { AppProviders } from "@/components/providers/app-providers";
 import { AppShell } from "@/components/layout/app-shell";
+import { loadCachedPublicBootstrap } from "@/lib/queries/bootstrap";
 import "./globals.css";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
@@ -69,11 +70,13 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const initialData = await loadCachedPublicBootstrap().catch(() => null);
+
   return (
     <html
       lang="en"
@@ -81,7 +84,7 @@ export default function RootLayout({
       className={`${plusJakartaSans.variable} ${geistMono.variable} h-full`}
     >
       <body className="min-h-full font-sans antialiased">
-        <AppProviders>
+        <AppProviders initialData={initialData}>
           <AppShell>{children}</AppShell>
         </AppProviders>
       </body>

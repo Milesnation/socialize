@@ -1,3 +1,4 @@
+import { revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
@@ -29,6 +30,7 @@ export async function DELETE(
   if (existing.mediaKey) {
     await deleteObject(existing.mediaKey);
   }
+  revalidateTag("public-bootstrap", "max");
 
   return NextResponse.json({ deleted: true, id });
 }

@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { cn } from "@/lib/utils";
 import { getInitials } from "@/lib/format";
+import { getOptimizedMediaUrl } from "@/lib/media-url";
 
 interface UserAvatarProps {
   src?: string | null;
@@ -10,6 +11,7 @@ interface UserAvatarProps {
   size?: "xs" | "sm" | "md" | "lg" | "xl";
   className?: string;
   ring?: boolean;
+  priority?: boolean;
 }
 
 const SIZE_MAP = {
@@ -26,9 +28,15 @@ export function UserAvatar({
   size = "md",
   className,
   ring = false,
+  priority = false,
 }: UserAvatarProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
-  const showImage = Boolean(src) && failedSrc !== src;
+  const optimizedSrc = getOptimizedMediaUrl(
+    src,
+    size === "xl" ? 256 : 96,
+    size === "xl" ? 80 : 75
+  );
+  const showImage = Boolean(optimizedSrc) && failedSrc !== optimizedSrc;
 
   return (
     <div
@@ -39,15 +47,17 @@ export function UserAvatar({
         className
       )}
     >
-      {showImage && src ? (
+      {showImage && optimizedSrc ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          src={src}
+          src={optimizedSrc}
           alt={name}
           referrerPolicy="no-referrer"
-          onError={() => setFailedSrc(src)}
+          onError={() => setFailedSrc(optimizedSrc)}
           className="size-full object-cover"
-          loading="lazy"
+          loading={priority ? "eager" : "lazy"}
+          decoding="async"
+          fetchPriority={priority ? "high" : "auto"}
         />
       ) : (
         <span>{getInitials(name)}</span>

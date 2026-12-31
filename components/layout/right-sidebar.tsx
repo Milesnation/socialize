@@ -87,7 +87,12 @@ export function RightSidebar() {
                   href={`/profile/${user.username}`}
                   className="group flex min-w-0 flex-1 items-center gap-2.5"
                 >
-                  <UserAvatar src={user.avatarUrl} name={user.name} size="sm" />
+                  <UserAvatar
+                    src={user.avatarUrl}
+                    name={user.name}
+                    size="sm"
+                    priority
+                  />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold text-foreground group-hover:text-primary transition-colors">
                       {user.name}

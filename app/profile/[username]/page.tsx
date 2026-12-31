@@ -25,6 +25,7 @@ import {
 import { useSocialStore } from "@/components/providers/social-store";
 import { useMessengerStore } from "@/components/providers/messenger-store";
 import { formatCompactNumber, formatJoinedDate } from "@/lib/format";
+import { getOptimizedMediaUrl } from "@/lib/media-url";
 import { cn } from "@/lib/utils";
 import type { UserProfile } from "@/lib/types";
 
@@ -180,8 +181,13 @@ function ProfilePageInner() {
           {profile.bannerUrl && (
             // eslint-disable-next-line @next/next/no-img-element
             <img
-              src={profile.bannerUrl}
+              src={
+                getOptimizedMediaUrl(profile.bannerUrl, 1200, 80) ??
+                profile.bannerUrl
+              }
               alt={`${profile.name}'s banner`}
+              decoding="async"
+              fetchPriority="high"
               className="size-full object-cover"
             />
           )}

@@ -10,6 +10,7 @@ import {
   type StoryGroup,
 } from "@/components/stories/story-viewer";
 import { useSocialStore } from "@/components/providers/social-store";
+import { getOptimizedMediaUrl } from "@/lib/media-url";
 import { cn } from "@/lib/utils";
 
 export function StoriesTray() {
@@ -127,9 +128,14 @@ export function StoriesTray() {
                   {ownLatestStory.mediaUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
-                      src={ownLatestStory.mediaUrl}
+                      src={
+                        getOptimizedMediaUrl(ownLatestStory.mediaUrl, 256, 75) ??
+                        ownLatestStory.mediaUrl
+                      }
                       alt=""
                       aria-hidden="true"
+                      loading="eager"
+                      decoding="async"
                       className="size-full object-cover"
                     />
                   ) : (
@@ -205,7 +211,7 @@ export function StoriesTray() {
           )}
 
           {/* Other Creators' 24h Story Portrait Cards */}
-          {otherGroups.map(({ group, idx }) => {
+          {otherGroups.map(({ group, idx }, pos) => {
             const latest = group.stories[group.stories.length - 1];
             return (
               <button
@@ -217,9 +223,14 @@ export function StoriesTray() {
                 {latest.mediaUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
-                    src={latest.mediaUrl}
+                    src={
+                      getOptimizedMediaUrl(latest.mediaUrl, 256, 75) ??
+                      latest.mediaUrl
+                    }
                     alt=""
                     aria-hidden="true"
+                    loading={pos < 4 ? "eager" : "lazy"}
+                    decoding="async"
                     className="absolute inset-0 size-full object-cover transition-transform duration-300 group-hover:scale-105"
                   />
                 ) : (

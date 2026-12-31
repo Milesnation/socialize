@@ -22,10 +22,9 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f3f6fa" },
-    { media: "(prefers-color-scheme: dark)", color: "#000000" },
-  ],
+  // Light is the default theme; ThemeColorSync updates this at runtime
+  // when the user picks Dark (or System on a dark device).
+  themeColor: "#f3f6fa",
 };
 
 export const metadata: Metadata = {

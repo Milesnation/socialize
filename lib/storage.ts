@@ -6,6 +6,10 @@ import { isPublicMediaKey } from "@/lib/security";
 
 export const UPLOADS_BUCKET = "uploads";
 
+export function getMediaCacheTag(key: string): string {
+  return `media_${key.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+}
+
 let cachedFiles: Files | null = null;
 
 // Cache presigned GET URLs for private objects (DMs & voice notes) so
@@ -92,7 +96,11 @@ export async function deleteObject(key: string): Promise<void> {
     console.error("[storage deleteObject failed]", key, err);
   }
   if (isPublicMediaKey(key)) {
-    await dangerouslyDeleteByTag(`media:${key}`).catch(() => undefined);
+    try {
+      await Promise.resolve(dangerouslyDeleteByTag(getMediaCacheTag(key)));
+    } catch {
+      // ignore if purge API unavailable outside Vercel runtime
+    }
   }
 }
 

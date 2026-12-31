@@ -1,10 +1,8 @@
 import { connection, NextResponse } from "next/server";
-import { addCacheTag } from "@vercel/functions";
-import sharp from "sharp";
 import { getSessionUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
 import { isOwnedStorageKey, isPublicMediaKey } from "@/lib/security";
-import { downloadObject } from "@/lib/storage";
+import { downloadObject, getMediaCacheTag } from "@/lib/storage";
 
 const SAFE_IMAGE_CONTENT_TYPES = new Set([
   "image/jpeg",
@@ -14,6 +12,21 @@ const SAFE_IMAGE_CONTENT_TYPES = new Set([
 ]);
 
 const ALLOWED_WIDTHS = [96, 160, 256, 480, 800, 1200] as const;
+
+type SharpFactory = (typeof import("sharp"))["default"];
+let cachedSharp: SharpFactory | null | undefined;
+
+async function loadSharp(): Promise<SharpFactory | null> {
+  if (cachedSharp !== undefined) return cachedSharp;
+  try {
+    const mod = await import("sharp");
+    cachedSharp = mod.default;
+  } catch (err) {
+    console.warn("[GET /api/media sharp unavailable]", err);
+    cachedSharp = null;
+  }
+  return cachedSharp;
+}
 
 function snapAllowedWidth(raw: string | null): number | null {
   if (!raw) return null;
@@ -157,89 +170,90 @@ export async function GET(
     "image/webp"
   );
 
+  let stored: Awaited<ReturnType<typeof downloadObject>>;
   try {
-    const stored = await downloadObject(objectKey);
-    let contentType = inferSafeImageContentType(objectKey, stored.contentType);
-    const shouldOptimize =
-      contentType !== "image/gif" &&
-      (targetWidth !== null ||
-        (acceptsWebp && contentType !== "image/webp"));
-
-    let body: BodyInit;
-    let contentLength: number | undefined =
-      typeof stored.size === "number" && stored.size > 0
-        ? stored.size
-        : undefined;
-
-    if (shouldOptimize) {
-      const inputBuffer = await readStreamToBuffer(
-        stored.stream() as ReadableStream<Uint8Array>
-      );
-      try {
-        let pipeline = sharp(inputBuffer, { failOn: "none" }).rotate();
-        if (targetWidth) {
-          pipeline = pipeline.resize({
-            width: targetWidth,
-            withoutEnlargement: true,
-          });
-        }
-        const outBuffer = acceptsWebp
-          ? await pipeline.webp({ quality, effort: 3 }).toBuffer()
-          : await pipeline
-              .jpeg({ quality, mozjpeg: true, progressive: true })
-              .toBuffer();
-
-        contentType = acceptsWebp ? "image/webp" : "image/jpeg";
-        body = new Uint8Array(outBuffer);
-        contentLength = outBuffer.byteLength;
-      } catch (transformErr) {
-        console.warn("[GET /api/media sharp fallback]", objectKey, transformErr);
-        body = new Uint8Array(inputBuffer);
-        contentLength = inputBuffer.byteLength;
-      }
-    } else {
-      body = stored.stream();
-    }
-
-    const headers = new Headers({
-      "Content-Type": contentType,
-      "Content-Security-Policy": "default-src 'none'; sandbox",
-      "X-Content-Type-Options": "nosniff",
-      Vary: "Accept",
-    });
-
-    if (authResult.access === "public") {
-      const cacheTag = `media:${objectKey}`;
-      await addCacheTag(cacheTag).catch(() => undefined);
-      headers.set("Vercel-Cache-Tag", cacheTag);
-
-      const browserMaxAge = Math.min(3600, authResult.maxEdgeSeconds);
-      const swrPart =
-        authResult.staleSeconds > 0
-          ? `, stale-while-revalidate=${authResult.staleSeconds}`
-          : "";
-      headers.set(
-        "Cache-Control",
-        `public, max-age=${browserMaxAge}${swrPart}`
-      );
-      headers.set(
-        "Vercel-CDN-Cache-Control",
-        `public, s-maxage=${authResult.maxEdgeSeconds}${swrPart}`
-      );
-    } else {
-      headers.set("Cache-Control", "private, no-store");
-    }
-
-    if (typeof contentLength === "number" && contentLength > 0) {
-      headers.set("Content-Length", String(contentLength));
-    }
-
-    return new Response(body, {
-      status: 200,
-      headers,
-    });
+    stored = await downloadObject(objectKey);
   } catch (err) {
-    console.error("[GET /api/media]", objectKey, err);
+    console.error("[GET /api/media download]", objectKey, err);
     return NextResponse.json({ error: "Media not found" }, { status: 404 });
   }
+
+  let contentType = inferSafeImageContentType(objectKey, stored.contentType);
+  const sharpFn =
+    contentType !== "image/gif" &&
+    (targetWidth !== null || (acceptsWebp && contentType !== "image/webp"))
+      ? await loadSharp()
+      : null;
+
+  let body: BodyInit;
+  let contentLength: number | undefined =
+    typeof stored.size === "number" && stored.size > 0
+      ? stored.size
+      : undefined;
+
+  if (sharpFn) {
+    const inputBuffer = await readStreamToBuffer(
+      stored.stream() as ReadableStream<Uint8Array>
+    );
+    try {
+      let pipeline = sharpFn(inputBuffer, { failOn: "none" }).rotate();
+      if (targetWidth) {
+        pipeline = pipeline.resize({
+          width: targetWidth,
+          withoutEnlargement: true,
+        });
+      }
+      const outBuffer = acceptsWebp
+        ? await pipeline.webp({ quality, effort: 3 }).toBuffer()
+        : await pipeline
+            .jpeg({ quality, mozjpeg: true, progressive: true })
+            .toBuffer();
+
+      contentType = acceptsWebp ? "image/webp" : "image/jpeg";
+      body = new Uint8Array(outBuffer);
+      contentLength = outBuffer.byteLength;
+    } catch (transformErr) {
+      console.warn("[GET /api/media sharp fallback]", objectKey, transformErr);
+      body = new Uint8Array(inputBuffer);
+      contentLength = inputBuffer.byteLength;
+    }
+  } else {
+    body = stored.stream();
+  }
+
+  const headers = new Headers({
+    "Content-Type": contentType,
+    "Content-Security-Policy": "default-src 'none'; sandbox",
+    "X-Content-Type-Options": "nosniff",
+    Vary: "Accept",
+  });
+
+  if (authResult.access === "public") {
+    headers.set("Vercel-Cache-Tag", getMediaCacheTag(objectKey));
+
+    const browserMaxAge = Math.min(3600, authResult.maxEdgeSeconds);
+    const swrPart =
+      authResult.staleSeconds > 0
+        ? `, stale-while-revalidate=${authResult.staleSeconds}`
+        : "";
+    headers.set(
+      "Cache-Control",
+      `public, max-age=${browserMaxAge}${swrPart}`
+    );
+    headers.set(
+      "Vercel-CDN-Cache-Control",
+      `public, s-maxage=${authResult.maxEdgeSeconds}${swrPart}`
+    );
+  } else {
+    headers.set("Cache-Control", "private, no-store");
+  }
+
+  if (typeof contentLength === "number" && contentLength > 0) {
+    headers.set("Content-Length", String(contentLength));
+  }
+
+  return new Response(body, {
+    status: 200,
+    headers,
+  });
 }

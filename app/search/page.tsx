@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { FileText, Search as SearchIcon, Users, X } from "lucide-react";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { VerifiedBadge } from "@/components/ui/verified-badge";
 import { Button } from "@/components/ui/button";
 import { PostCard } from "@/components/posts/post-card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -145,11 +146,12 @@ function SearchContent() {
                     priority={idx < 8}
                   />
                   <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-x-1.5">
+                    <div className="flex flex-wrap items-center gap-x-1">
                       <p className="truncate text-[15px] font-bold text-foreground group-hover:text-primary">
                         {user.name}
                       </p>
-                      <span className="text-xs text-muted-foreground">
+                      <VerifiedBadge verified={user.isVerified} size="sm" />
+                      <span className="ml-0.5 text-xs text-muted-foreground">
                         @{user.username}
                       </span>
                     </div>

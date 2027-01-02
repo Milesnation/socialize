@@ -46,6 +46,12 @@ enum CallSessionStatus {
   DECLINED
 }
 
+enum VerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 model User {
   id            String   @id @default(cuid())
   authUserId    String   @unique
@@ -59,10 +65,13 @@ model User {
   avatarKey     String?
   bannerUrl     String?
   bannerKey     String?
-  hideFollowers Boolean  @default(false)
-  hideFollowing Boolean  @default(false)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  hideFollowers Boolean   @default(false)
+  hideFollowing Boolean   @default(false)
+  isVerified    Boolean   @default(false)
+  verifiedAt    DateTime?
+  isAdmin       Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   posts                  Post[]
   comments               Comment[]
@@ -82,6 +91,8 @@ model User {
   callsReceived          CallSession[]             @relation("CallCallee")
   stories                Story[]
   storyViews             StoryView[]
+  verificationRequests   VerificationRequest[]     @relation("VerificationApplicant")
+  verificationReviews    VerificationRequest[]     @relation("VerificationReviewer")
 
   @@index([avatarKey])
   @@index([bannerKey])
@@ -346,4 +357,24 @@ model StoryView {
 
   @@id([storyId, viewerId])
   @@index([viewerId])
+}
+
+model VerificationRequest {
+  id           String             @id @default(cuid())
+  userId       String
+  fullName     String
+  dateOfBirth  String
+  photoKeys    String[]
+  status       VerificationStatus @default(PENDING)
+  adminNote    String?
+  reviewedById String?
+  reviewedAt   DateTime?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  user       User  @relation("VerificationApplicant", fields: [userId], references: [id], onDelete: Cascade)
+  reviewedBy User? @relation("VerificationReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([status, createdAt(sort: Desc)])
 }

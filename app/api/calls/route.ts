@@ -87,6 +87,7 @@ export async function POST(request: Request) {
           username: peer.username,
           name: peer.name,
           avatarUrl: await resolveStoredMediaUrl(peer.avatarUrl, peer.avatarKey),
+          isVerified: Boolean(peer.isVerified),
         },
       },
       agora,

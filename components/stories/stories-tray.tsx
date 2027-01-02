@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { Plus } from "lucide-react";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { VerifiedBadge } from "@/components/ui/verified-badge";
 import { getStoryGradientClass } from "@/components/stories/story-gradients";
 import type { StoryGroup } from "@/components/stories/story-viewer";
 import { useSocialStore } from "@/components/providers/social-store";
@@ -285,8 +286,11 @@ export function StoriesTray() {
                 </div>
 
                 <div className="relative z-10 px-2 pb-2">
-                  <p className="truncate text-[11px] font-bold text-white drop-shadow-xs">
-                    {group.author.name.split(" ")[0]}
+                  <p className="flex items-center gap-0.5 text-[11px] font-bold text-white drop-shadow-xs">
+                    <span className="truncate">
+                      {group.author.name.split(" ")[0]}
+                    </span>
+                    <VerifiedBadge verified={group.author.isVerified} size="xs" />
                   </p>
                   <p className="truncate text-[10px] text-white/80">
                     @{group.author.username}

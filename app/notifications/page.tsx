@@ -14,6 +14,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { VerifiedBadge } from "@/components/ui/verified-badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { useSocialStore } from "@/components/providers/social-store";
 import { useNow } from "@/lib/hooks/use-now";
@@ -232,7 +233,10 @@ export default function NotificationsPage() {
                     <p className="text-sm leading-snug text-foreground">
                       <span className="font-bold group-hover:text-primary transition-colors">
                         {notif.actor.name}
-                      </span>{" "}
+                      </span>
+                      {notif.actor.isVerified && (
+                        <VerifiedBadge verified size="xs" className="ml-0.5" />
+                      )}{" "}
                       <span className="text-muted-foreground">
                         @{notif.actor.username}
                       </span>{" "}

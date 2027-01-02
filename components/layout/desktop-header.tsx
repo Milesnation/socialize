@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  BadgeCheck,
   Bell,
   Bookmark,
   ChevronDown,
@@ -17,6 +18,7 @@ import {
 import { BrandMark } from "@/components/layout/brand-mark";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { VerifiedBadge } from "@/components/ui/verified-badge";
 import { buttonVariants } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -143,15 +145,17 @@ export function DesktopHeader() {
                   name={currentUser.name}
                   size="sm"
                 />
-                <span className="hidden max-w-[130px] truncate text-sm font-semibold text-foreground lg:inline">
-                  {currentUser.name}
+                <span className="hidden max-w-[140px] items-center gap-1 text-sm font-semibold text-foreground lg:inline-flex">
+                  <span className="truncate">{currentUser.name}</span>
+                  <VerifiedBadge verified={currentUser.isVerified} size="xs" />
                 </span>
                 <ChevronDown className="size-4 text-muted-foreground" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-52 rounded-xl p-1.5">
                 <div className="px-2.5 py-2">
-                  <p className="truncate text-sm font-semibold text-foreground">
-                    {currentUser.name}
+                  <p className="flex items-center gap-1 text-sm font-semibold text-foreground">
+                    <span className="truncate">{currentUser.name}</span>
+                    <VerifiedBadge verified={currentUser.isVerified} size="xs" />
                   </p>
                   <p className="truncate text-xs text-muted-foreground">
                     @{currentUser.username}
@@ -172,6 +176,14 @@ export function DesktopHeader() {
                   <Settings className="size-4" />
                   Account Settings
                 </DropdownMenuItem>
+                {currentUser.isAdmin && (
+                  <DropdownMenuItem
+                    onClick={() => router.push("/admin/verifications")}
+                  >
+                    <BadgeCheck className="size-4 text-sky-500" />
+                    Admin Verifications
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuSeparator />
                 <DropdownMenuItem variant="destructive" onClick={signOut}>
                   <LogOut className="size-4" />

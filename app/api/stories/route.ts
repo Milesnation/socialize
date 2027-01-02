@@ -122,6 +122,7 @@ export async function POST(request: Request) {
           username: created.author.username,
           name: created.author.name,
           avatarUrl: resolvedAvatar,
+          isVerified: Boolean(created.author.isVerified),
         },
         mediaUrl: resolvedMedia,
         caption: created.caption,

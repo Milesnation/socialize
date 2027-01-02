@@ -16,6 +16,8 @@ export interface UserProfile {
   followsYou?: boolean;
   hideFollowers?: boolean;
   hideFollowing?: boolean;
+  isVerified?: boolean;
+  isAdmin?: boolean;
 }
 
 export interface PostImageItem {
@@ -36,7 +38,10 @@ export interface CommentDTO {
   postId: string;
   authorId: string;
   parentId?: string | null;
-  author: Pick<UserProfile, "id" | "username" | "name" | "avatarUrl">;
+  author: Pick<
+    UserProfile,
+    "id" | "username" | "name" | "avatarUrl" | "isVerified"
+  >;
   content: string;
   reactions?: CommentReactionDTO[];
   createdAt: string;
@@ -46,7 +51,10 @@ export interface CommentDTO {
 export interface PostDTO {
   id: string;
   authorId: string;
-  author: Pick<UserProfile, "id" | "username" | "name" | "avatarUrl" | "location">;
+  author: Pick<
+    UserProfile,
+    "id" | "username" | "name" | "avatarUrl" | "location" | "isVerified"
+  >;
   content: string | null;
   images: PostImageItem[];
   createdAt: string;
@@ -57,7 +65,7 @@ export interface PostDTO {
   viewerHasLiked: boolean;
   viewerHasReposted: boolean;
   viewerHasBookmarked: boolean;
-  repostedBy?: Pick<UserProfile, "id" | "username" | "name"> | null;
+  repostedBy?: Pick<UserProfile, "id" | "username" | "name" | "isVerified"> | null;
   repostedAt?: string | null;
 }
 
@@ -76,7 +84,10 @@ export interface NotificationDTO {
   createdAt: string;
   isFollowBack?: boolean;
   conversationId?: string | null;
-  actor: Pick<UserProfile, "id" | "username" | "name" | "avatarUrl">;
+  actor: Pick<
+    UserProfile,
+    "id" | "username" | "name" | "avatarUrl" | "isVerified"
+  >;
   post?: {
     id: string;
     content: string | null;
@@ -130,7 +141,7 @@ export interface ConversationDTO {
   id: string;
   participant: Pick<
     UserProfile,
-    "id" | "username" | "name" | "avatarUrl" | "location"
+    "id" | "username" | "name" | "avatarUrl" | "location" | "isVerified"
   >;
   status: ConversationStatus;
   isOnline: boolean;
@@ -146,7 +157,10 @@ export interface ActiveCallState {
   agoraAppId?: string;
   agoraToken?: string;
   agoraUid?: string;
-  peer: Pick<UserProfile, "id" | "username" | "name" | "avatarUrl">;
+  peer: Pick<
+    UserProfile,
+    "id" | "username" | "name" | "avatarUrl" | "isVerified"
+  >;
   type: CallType;
   direction: "outgoing" | "incoming";
   phase: "ringing" | "connecting" | "active";
@@ -162,13 +176,17 @@ export interface StoryViewerDTO {
   username: string;
   name: string;
   avatarUrl: string | null;
+  isVerified?: boolean;
   viewedAt: string;
 }
 
 export interface StoryDTO {
   id: string;
   authorId: string;
-  author: Pick<UserProfile, "id" | "username" | "name" | "avatarUrl">;
+  author: Pick<
+    UserProfile,
+    "id" | "username" | "name" | "avatarUrl" | "isVerified"
+  >;
   mediaUrl: string | null;
   caption: string | null;
   bgGradient: string | null;
@@ -177,4 +195,34 @@ export interface StoryDTO {
   viewsCount: number;
   viewerHasViewed: boolean;
   viewers?: StoryViewerDTO[];
+}
+
+export type VerificationStatusType = "PENDING" | "APPROVED" | "REJECTED";
+
+export interface VerificationRequestDTO {
+  id: string;
+  userId: string;
+  fullName: string;
+  dateOfBirth: string;
+  photos: Array<{ key: string; url: string }>;
+  status: VerificationStatusType;
+  adminNote: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+  user?: {
+    id: string;
+    username: string;
+    name: string;
+    email: string;
+    avatarUrl: string | null;
+    isVerified: boolean;
+    createdAt: string;
+    followersCount: number;
+    postsCount: number;
+  };
+  reviewedBy?: {
+    id: string;
+    username: string;
+    name: string;
+  } | null;
 }

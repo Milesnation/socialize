@@ -144,6 +144,7 @@ export async function POST(request: Request) {
           name: created.author.name,
           avatarUrl,
           location: created.author.location,
+          isVerified: Boolean(created.author.isVerified),
         },
         content: created.content,
         images: resolvedImages,

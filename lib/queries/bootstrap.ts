@@ -1,5 +1,6 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
+import { isAdminUser } from "@/lib/auth/admin";
 import { prisma } from "@/lib/prisma";
 import { resolveStoredMediaUrl } from "@/lib/storage";
 import {
@@ -170,6 +171,8 @@ export async function loadBootstrapData(
         followsYou: followerSet.has(u.id),
         hideFollowers: Boolean(u.hideFollowers),
         hideFollowing: Boolean(u.hideFollowing),
+        isVerified: Boolean(u.isVerified),
+        isAdmin: u.id === viewerId ? isAdminUser(u) : undefined,
       };
     })
   );

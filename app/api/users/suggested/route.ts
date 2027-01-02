@@ -15,6 +15,7 @@ interface SuggestedUserRow {
   avatarKey: string | null;
   bannerUrl: string | null;
   bannerKey: string | null;
+  isVerified: boolean;
   createdAt: Date;
   followersCount: number;
   followingCount: number;
@@ -50,6 +51,7 @@ export async function GET(request: Request) {
               u."avatarKey",
               u."bannerUrl",
               u."bannerKey",
+              u."isVerified",
               u."createdAt",
               (SELECT COUNT(*)::int FROM "Follow" f WHERE f."followingId" = u."id") AS "followersCount",
               (SELECT COUNT(*)::int FROM "Follow" f WHERE f."followerId" = u."id") AS "followingCount",
@@ -82,6 +84,7 @@ export async function GET(request: Request) {
               u."avatarKey",
               u."bannerUrl",
               u."bannerKey",
+              u."isVerified",
               u."createdAt",
               (SELECT COUNT(*)::int FROM "Follow" f WHERE f."followingId" = u."id") AS "followersCount",
               (SELECT COUNT(*)::int FROM "Follow" f WHERE f."followerId" = u."id") AS "followingCount",
@@ -114,6 +117,7 @@ export async function GET(request: Request) {
         postsCount: u.postsCount,
         isFollowing: false,
         followsYou: Boolean(u.followsYou),
+        isVerified: Boolean(u.isVerified),
       }))
     );
 

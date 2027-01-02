@@ -13,6 +13,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { VerifiedBadge } from "@/components/ui/verified-badge";
 import { Button } from "@/components/ui/button";
 import { RightRailMessages } from "@/components/messages/right-rail-messages";
 import { useSocialStore } from "@/components/providers/social-store";
@@ -95,8 +96,9 @@ export function RightSidebar() {
                     priority
                   />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-foreground group-hover:text-primary transition-colors">
-                      {user.name}
+                    <p className="flex items-center gap-1 text-sm font-semibold text-foreground group-hover:text-primary transition-colors">
+                      <span className="truncate">{user.name}</span>
+                      <VerifiedBadge verified={user.isVerified} size="xs" />
                     </p>
                     <p className="truncate text-xs text-muted-foreground">
                       @{user.username}
@@ -207,7 +209,10 @@ export function RightSidebar() {
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="line-clamp-2 text-xs leading-snug text-foreground">
-                      <span className="font-semibold">{notif.actor.name}</span>{" "}
+                      <span className="font-semibold">{notif.actor.name}</span>
+                      {notif.actor.isVerified && (
+                        <VerifiedBadge verified size="xs" className="ml-0.5" />
+                      )}{" "}
                       <span className="text-muted-foreground">{verb}</span>
                     </p>
                     {notif.comment && (

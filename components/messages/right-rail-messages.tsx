@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Mic, Phone, Search, SquarePen, Video } from "lucide-react";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { VerifiedBadge } from "@/components/ui/verified-badge";
 import { useSocialStore } from "@/components/providers/social-store";
 import { useMessengerStore } from "@/components/providers/messenger-store";
 import { cn } from "@/lib/utils";
@@ -156,8 +157,12 @@ export function RightRailMessages() {
 
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-1">
-                    <p className="truncate text-sm font-semibold text-foreground group-hover:text-primary transition-colors">
-                      {conv.participant.name}
+                    <p className="flex min-w-0 items-center gap-1 text-sm font-semibold text-foreground group-hover:text-primary transition-colors">
+                      <span className="truncate">{conv.participant.name}</span>
+                      <VerifiedBadge
+                        verified={conv.participant.isVerified}
+                        size="xs"
+                      />
                     </p>
                     {conv.unreadCount > 0 && (
                       <span className="flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold tabular-nums text-primary-foreground">

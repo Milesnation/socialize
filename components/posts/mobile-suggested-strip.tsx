@@ -4,6 +4,7 @@ import React, { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { Check, RefreshCw, UserPlus } from "lucide-react";
 import { useSocialStore } from "@/components/providers/social-store";
+import { VerifiedBadge } from "@/components/ui/verified-badge";
 import { getInitials } from "@/lib/format";
 import { getOptimizedMediaUrl } from "@/lib/media-url";
 import type { UserProfile } from "@/lib/types";
@@ -57,8 +58,9 @@ function SuggestedPersonCard({
       {/* Name, handle & Follow button */}
       <div className="flex flex-1 flex-col justify-between gap-2 p-2.5">
         <Link href={`/profile/${user.username}`} className="min-w-0 text-left">
-          <p className="truncate text-[13px] font-bold leading-tight text-foreground">
-            {user.name}
+          <p className="flex items-center gap-1 text-[13px] font-bold leading-tight text-foreground">
+            <span className="truncate">{user.name}</span>
+            <VerifiedBadge verified={user.isVerified} size="xs" />
           </p>
           <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
             @{user.username}

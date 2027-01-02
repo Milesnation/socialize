@@ -121,6 +121,7 @@ export async function POST(
           username: created.author.username,
           name: created.author.name,
           avatarUrl,
+          isVerified: Boolean(created.author.isVerified),
         },
         content: created.content,
         reactions: [],

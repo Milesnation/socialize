@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  BadgeCheck,
   Bell,
   Bookmark,
   Home,
@@ -18,6 +19,7 @@ import {
 import { BrandMark } from "@/components/layout/brand-mark";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { VerifiedBadge } from "@/components/ui/verified-badge";
 import { buttonVariants } from "@/components/ui/button";
 import {
   Sheet,
@@ -183,8 +185,12 @@ export function MobileHeader() {
                       ring
                     />
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-foreground">
-                        {currentUser.name}
+                      <p className="flex items-center gap-1 text-sm font-bold text-foreground">
+                        <span className="truncate">{currentUser.name}</span>
+                        <VerifiedBadge
+                          verified={currentUser.isVerified}
+                          size="xs"
+                        />
                       </p>
                       <p className="truncate text-xs text-muted-foreground">
                         @{currentUser.username}
@@ -236,6 +242,15 @@ export function MobileHeader() {
                       href: "/settings",
                       icon: Settings,
                     },
+                    ...(currentUser.isAdmin
+                      ? [
+                          {
+                            label: "Admin Verifications",
+                            href: "/admin/verifications",
+                            icon: BadgeCheck,
+                          },
+                        ]
+                      : []),
                   ].map((item) => {
                     const Icon = item.icon;
                     return (

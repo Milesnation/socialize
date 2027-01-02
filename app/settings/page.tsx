@@ -1,10 +1,12 @@
 "use client";
 
-import React, { useEffect, useState, useSyncExternalStore } from "react";
+import React, { Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
+  BadgeCheck,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -26,7 +28,7 @@ import {
   Users,
 } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -56,10 +58,24 @@ const EditProfileDialog = dynamic(
   { ssr: false }
 );
 
-type SettingsTab = "preferences" | "privacy" | "security" | "danger";
+const VerificationTab = dynamic(
+  () =>
+    import("@/components/verification/verification-tab").then(
+      (m) => m.VerificationTab
+    ),
+  { ssr: false }
+);
 
-export default function SettingsPage() {
+type SettingsTab =
+  | "preferences"
+  | "verification"
+  | "privacy"
+  | "security"
+  | "danger";
+
+function SettingsPageInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { theme, setTheme } = useTheme();
   const mounted = useSyncExternalStore(
     () => () => {},
@@ -85,7 +101,16 @@ export default function SettingsPage() {
     }
   }, [isAuthenticated, loadDevices]);
 
-  const [tab, setTab] = useState<SettingsTab>("preferences");
+  const initialTabParam = searchParams.get("tab");
+  const initialTab: SettingsTab =
+    initialTabParam === "verification" ||
+    initialTabParam === "privacy" ||
+    initialTabParam === "security" ||
+    initialTabParam === "danger"
+      ? initialTabParam
+      : "preferences";
+
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [editProfileOpen, setEditProfileOpen] = useState(false);
   const [savingPrivacyKey, setSavingPrivacyKey] = useState<
     "hideFollowers" | "hideFollowing" | null
@@ -162,6 +187,7 @@ export default function SettingsPage() {
         >
           {[
             { id: "preferences" as const, label: "Profile & Theme", icon: UserIcon },
+            { id: "verification" as const, label: "Verification", icon: BadgeCheck },
             { id: "privacy" as const, label: "Privacy", icon: Shield },
             { id: "security" as const, label: "Email, Accounts & Devices", icon: Link2 },
             { id: "danger" as const, label: "Danger Zone", icon: ShieldAlert },
@@ -302,6 +328,37 @@ export default function SettingsPage() {
               Sign Out
             </Button>
           </section>
+        </div>
+      )}
+
+      {/* Tab: Verification Badge */}
+      {tab === "verification" && (
+        <div className="flex flex-col gap-4">
+          <VerificationTab />
+
+          {currentUser.isAdmin && (
+            <section className="surface-card flex flex-wrap items-center justify-between gap-3 p-5">
+              <div>
+                <h2 className="text-sm font-bold text-foreground">
+                  Admin Verification Queue
+                </h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Review pending user verification requests and grant or revoke
+                  verified badges.
+                </p>
+              </div>
+              <Link
+                href="/admin/verifications"
+                className={cn(
+                  buttonVariants({ variant: "default", size: "sm" }),
+                  "rounded-full px-4 font-semibold"
+                )}
+              >
+                <BadgeCheck className="size-3.5" />
+                Open Admin Review
+              </Link>
+            </section>
+          )}
         </div>
       )}
 
@@ -643,5 +700,13 @@ export default function SettingsPage() {
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  );
+}
+
+export default function SettingsPage() {
+  return (
+    <Suspense fallback={<div className="surface-card h-80 animate-pulse" />}>
+      <SettingsPageInner />
+    </Suspense>
   );
 }

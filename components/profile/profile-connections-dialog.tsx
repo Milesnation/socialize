@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { VerifiedBadge } from "@/components/ui/verified-badge";
 import { useSocialStore } from "@/components/providers/social-store";
 import { formatCompactNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -340,10 +341,14 @@ export function ProfileConnectionsDialog({
                         size="md"
                       />
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1">
                           <p className="truncate text-sm font-semibold text-foreground">
                             {livePerson.name}
                           </p>
+                          <VerifiedBadge
+                            verified={livePerson.isVerified}
+                            size="xs"
+                          />
                           {!isSelf && livePerson.followsYou && (
                             <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                               Follows you

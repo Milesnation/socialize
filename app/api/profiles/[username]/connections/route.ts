@@ -181,6 +181,7 @@ export async function GET(
         postsCount: u._count.posts,
         isFollowing: followingSet.has(u.id),
         followsYou: followerSet.has(u.id),
+        isVerified: Boolean(u.isVerified),
       }))
     );
 

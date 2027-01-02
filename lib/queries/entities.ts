@@ -1,4 +1,5 @@
 import "server-only";
+import { isAdminUser } from "@/lib/auth/admin";
 import { pgPool, prisma } from "@/lib/prisma";
 import { resolveStoredMediaUrl } from "@/lib/storage";
 import type {
@@ -21,7 +22,9 @@ function postInclude(viewerId: string | null) {
     reposts: {
       orderBy: { createdAt: "desc" as const },
       include: {
-        user: { select: { id: true, username: true, name: true } },
+        user: {
+          select: { id: true, username: true, name: true, isVerified: true },
+        },
       },
     },
     bookmarks: viewerId
@@ -71,6 +74,7 @@ export async function serializePost(
       name: p.author.name,
       avatarUrl: resolvedAuthorAvatar,
       location: p.author.location,
+      isVerified: Boolean(p.author.isVerified),
     },
     content: p.content,
     images: resolvedImages,
@@ -82,7 +86,14 @@ export async function serializePost(
     viewerHasLiked: Array.isArray(p.likes) && p.likes.length > 0,
     viewerHasReposted,
     viewerHasBookmarked: Array.isArray(p.bookmarks) && p.bookmarks.length > 0,
-    repostedBy: latestOtherRepost ? latestOtherRepost.user : null,
+    repostedBy: latestOtherRepost
+      ? {
+          id: latestOtherRepost.user.id,
+          username: latestOtherRepost.user.username,
+          name: latestOtherRepost.user.name,
+          isVerified: Boolean(latestOtherRepost.user.isVerified),
+        }
+      : null,
     repostedAt: latestOtherRepost
       ? latestOtherRepost.createdAt.toISOString()
       : null,
@@ -173,6 +184,7 @@ export async function loadCommentsForPost(
           username: c.author.username,
           name: c.author.name,
           avatarUrl,
+          isVerified: Boolean(c.author.isVerified),
         },
         content: c.content,
         reactions: Array.from(grouped.entries()).map(([emoji, userIds]) => ({
@@ -216,6 +228,7 @@ export async function loadActiveStories(
                 name: true,
                 avatarUrl: true,
                 avatarKey: true,
+                isVerified: true,
               },
             },
           },
@@ -230,6 +243,7 @@ export async function loadActiveStories(
       username: string;
       name: string;
       avatarUrl: string | null;
+      isVerified: boolean;
       viewedAt: string;
     }>
   >();
@@ -249,6 +263,7 @@ export async function loadActiveStories(
                   v.viewer.avatarUrl,
                   v.viewer.avatarKey
                 ),
+          isVerified: Boolean(v.viewer.isVerified),
           viewedAt: v.viewedAt.toISOString(),
         },
       }))
@@ -281,6 +296,7 @@ export async function loadActiveStories(
           username: s.author.username,
           name: s.author.name,
           avatarUrl: resolvedAuthorAvatar,
+          isVerified: Boolean(s.author.isVerified),
         },
         mediaUrl: resolvedMedia,
         caption: s.caption,
@@ -354,6 +370,7 @@ export async function loadUserNotifications(
           username: n.actor.username,
           name: n.actor.name,
           avatarUrl: actorAvatar,
+          isVerified: Boolean(n.actor.isVerified),
         },
         post: n.post
           ? {
@@ -432,6 +449,7 @@ export async function loadUserConversations(
             name: peerPart.user.name,
             avatarUrl,
             location: peerPart.user.location,
+            isVerified: Boolean(peerPart.user.isVerified),
           },
           status: conv.status,
           isOnline: true as boolean,
@@ -555,6 +573,8 @@ interface ProfileRow {
   bannerKey: string | null;
   hideFollowers: boolean;
   hideFollowing: boolean;
+  isVerified: boolean;
+  isAdmin: boolean;
   createdAt: Date;
   followersCount: number;
   followingCount: number;
@@ -584,6 +604,8 @@ export async function loadProfileByUsername(
         u."bannerKey",
         u."hideFollowers",
         u."hideFollowing",
+        u."isVerified",
+        u."isAdmin",
         u."createdAt",
         (SELECT COUNT(*)::int FROM "Follow" f WHERE f."followingId" = u."id") AS "followersCount",
         (SELECT COUNT(*)::int FROM "Follow" f WHERE f."followerId" = u."id") AS "followingCount",
@@ -647,6 +669,8 @@ export async function loadProfileByUsername(
     followsYou: Boolean(followsYouRow),
     hideFollowers: Boolean(row.hideFollowers),
     hideFollowing: Boolean(row.hideFollowing),
+    isVerified: Boolean(row.isVerified),
+    isAdmin: viewerId === row.id ? isAdminUser(row) : undefined,
   };
 }
 

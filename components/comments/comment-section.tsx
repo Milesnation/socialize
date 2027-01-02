@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { VerifiedBadge } from "@/components/ui/verified-badge";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -96,9 +97,10 @@ function CommentItem({
             <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
               <Link
                 href={`/profile/${comment.author.username}`}
-                className="text-sm font-bold text-foreground hover:text-primary"
+                className="inline-flex items-center gap-1 text-sm font-bold text-foreground hover:text-primary"
               >
-                {comment.author.name}
+                <span>{comment.author.name}</span>
+                <VerifiedBadge verified={comment.author.isVerified} size="xs" />
               </Link>
               <span className="text-xs text-muted-foreground">
                 @{comment.author.username}

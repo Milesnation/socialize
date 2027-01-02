@@ -7,10 +7,11 @@ export const ALLOWED_UPLOAD_FOLDERS = new Set([
   "messages",
   "stories",
   "voice",
+  "verifications",
 ]);
 
 const SAFE_OBJECT_KEY_RE =
-  /^(posts|avatars|banners|messages|stories|voice)\/([a-zA-Z0-9_-]{1,64})\/([a-f0-9-]{8,64})\.(jpg|jpeg|png|webp|gif|webm|m4a|ogg|mp3|wav)$/i;
+  /^(posts|avatars|banners|messages|stories|voice|verifications)\/([a-zA-Z0-9_-]{1,64})\/([a-f0-9-]{8,64})\.(jpg|jpeg|png|webp|gif|webm|m4a|ogg|mp3|wav)$/i;
 
 const PUBLIC_MEDIA_KEY_RE =
   /^(posts|avatars|banners|stories)\/([a-zA-Z0-9_-]{1,64})\/([a-f0-9-]{8,64})\.(jpg|jpeg|png|webp|gif)$/i;

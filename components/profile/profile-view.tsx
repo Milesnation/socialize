@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  BadgeCheck,
   Bookmark,
   Calendar,
   FileText,
@@ -16,6 +17,7 @@ import {
   Settings,
 } from "lucide-react";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { VerifiedBadge } from "@/components/ui/verified-badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { PostCard } from "@/components/posts/post-card";
 import type { ConnectionsTab } from "@/components/profile/profile-connections-dialog";
@@ -272,6 +274,18 @@ export function ProfileView({
             <div className="flex items-center gap-2 pt-3">
               {isOwnProfile ? (
                 <>
+                  {!profile.isVerified && (
+                    <Link
+                      href="/settings?tab=verification"
+                      className={cn(
+                        buttonVariants({ variant: "outline", size: "sm" }),
+                        "h-9 rounded-full border-sky-500/35 px-3.5 font-semibold text-sky-600 hover:bg-sky-500/10 hover:text-sky-700 dark:text-sky-400"
+                      )}
+                    >
+                      <BadgeCheck className="size-3.5" />
+                      Get Verified
+                    </Link>
+                  )}
                   <Button
                     type="button"
                     variant="outline"
@@ -330,8 +344,9 @@ export function ProfileView({
           </div>
 
           <div className="mt-3">
-            <h1 className="text-xl font-extrabold tracking-tight text-foreground">
-              {profile.name}
+            <h1 className="flex items-center gap-1.5 text-xl font-extrabold tracking-tight text-foreground">
+              <span>{profile.name}</span>
+              <VerifiedBadge verified={profile.isVerified} size="lg" />
             </h1>
             <div className="flex flex-wrap items-center gap-2">
               <p className="text-sm text-muted-foreground">

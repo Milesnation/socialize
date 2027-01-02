@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { VerifiedBadge } from "@/components/ui/verified-badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
@@ -402,8 +403,14 @@ export function MessengerWorkspace() {
 
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
-                          <p className="truncate text-sm font-bold text-foreground">
-                            {conv.participant.name}
+                          <p className="flex min-w-0 items-center gap-1 text-sm font-bold text-foreground">
+                            <span className="truncate">
+                              {conv.participant.name}
+                            </span>
+                            <VerifiedBadge
+                              verified={conv.participant.isVerified}
+                              size="xs"
+                            />
                           </p>
                           <span className="shrink-0 text-[10px] text-muted-foreground">
                             {formatPostTimestamp(conv.lastMessageAt, nowMs)}
@@ -491,9 +498,15 @@ export function MessengerWorkspace() {
                   <div className="min-w-0">
                     <Link
                       href={`/profile/${activeConversation.participant.username}`}
-                      className="block truncate text-sm font-bold text-foreground hover:text-primary"
+                      className="flex items-center gap-1 text-sm font-bold text-foreground hover:text-primary"
                     >
-                      {activeConversation.participant.name}
+                      <span className="truncate">
+                        {activeConversation.participant.name}
+                      </span>
+                      <VerifiedBadge
+                        verified={activeConversation.participant.isVerified}
+                        size="xs"
+                      />
                     </Link>
                     <p
                       className={cn(
@@ -830,8 +843,9 @@ export function MessengerWorkspace() {
                 >
                   <UserAvatar src={user.avatarUrl} name={user.name} size="sm" />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-foreground">
-                      {user.name}
+                    <p className="flex items-center gap-1 text-sm font-semibold text-foreground">
+                      <span className="truncate">{user.name}</span>
+                      <VerifiedBadge verified={user.isVerified} size="xs" />
                     </p>
                     <p className="truncate text-xs text-muted-foreground">
                       @{user.username}

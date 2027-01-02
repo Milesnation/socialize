@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { VerifiedBadge } from "@/components/ui/verified-badge";
 import { Badge } from "@/components/ui/badge";
 import { EditCountdownBadge } from "@/components/ui/edit-countdown";
 import {
@@ -108,9 +109,14 @@ export const PostCard = React.memo(function PostCard({
             <Repeat2 className="size-3.5 text-emerald-500" />
             <Link
               href={`/profile/${post.repostedBy.username}`}
-              className="hover:text-foreground hover:underline"
+              className="inline-flex items-center gap-1 hover:text-foreground hover:underline"
             >
-              {post.repostedBy.name} reposted
+              <span>{post.repostedBy.name}</span>
+              <VerifiedBadge
+                verified={post.repostedBy.isVerified}
+                size="xs"
+              />
+              <span>reposted</span>
             </Link>
           </div>
         )}
@@ -132,9 +138,15 @@ export const PostCard = React.memo(function PostCard({
               <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                 <Link
                   href={`/profile/${post.author.username}`}
-                  className="truncate text-[15px] font-bold text-foreground hover:text-primary transition-colors"
+                  className="inline-flex min-w-0 items-center gap-1 text-[15px] font-bold text-foreground hover:text-primary transition-colors"
                 >
-                  {post.author.name}
+                  <span className="truncate">{post.author.name}</span>
+                  <VerifiedBadge
+                    verified={
+                      post.author.isVerified ?? authorProfile?.isVerified
+                    }
+                    size="sm"
+                  />
                 </Link>
                 <Link
                   href={`/profile/${post.author.username}`}

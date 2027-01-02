@@ -4,6 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  BadgeCheck,
   Bell,
   Bookmark,
   Home,
@@ -15,6 +16,7 @@ import {
   User as UserIcon,
 } from "lucide-react";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { VerifiedBadge } from "@/components/ui/verified-badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { useSocialStore } from "@/components/providers/social-store";
 import { useMessengerStore } from "@/components/providers/messenger-store";
@@ -69,6 +71,16 @@ export function LeftSidebar() {
       icon: Settings,
       protected: true,
     },
+    ...(currentUser?.isAdmin
+      ? [
+          {
+            label: "Verifications",
+            href: "/admin/verifications",
+            icon: BadgeCheck,
+            protected: true,
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -87,8 +99,9 @@ export function LeftSidebar() {
               ring
             />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[15px] font-bold text-foreground group-hover:text-primary transition-colors">
-                {currentUser.name}
+              <p className="flex items-center gap-1 text-[15px] font-bold text-foreground group-hover:text-primary transition-colors">
+                <span className="truncate">{currentUser.name}</span>
+                <VerifiedBadge verified={currentUser.isVerified} size="sm" />
               </p>
               <p className="truncate text-xs text-muted-foreground">
                 @{currentUser.username}

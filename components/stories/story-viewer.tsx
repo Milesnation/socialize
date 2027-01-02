@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { VerifiedBadge } from "@/components/ui/verified-badge";
 import { getStoryGradientClass } from "@/components/stories/story-gradients";
 import { getOptimizedMediaUrl } from "@/lib/media-url";
 import { useSocialStore } from "@/components/providers/social-store";
@@ -313,8 +314,12 @@ export function StoryViewer({
                 className="ring-2 ring-white/30"
               />
               <div className="min-w-0">
-                <p className="truncate text-sm font-bold leading-tight text-white drop-shadow-xs">
-                  {activeStory.author.name}
+                <p className="flex items-center gap-1 text-sm font-bold leading-tight text-white drop-shadow-xs">
+                  <span className="truncate">{activeStory.author.name}</span>
+                  <VerifiedBadge
+                    verified={activeStory.author.isVerified}
+                    size="xs"
+                  />
                 </p>
                 <p className="text-[11px] text-white/75">
                   {formatPostTimestamp(activeStory.createdAt, nowMs)} ·{" "}
